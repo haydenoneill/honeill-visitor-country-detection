@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — and exposes it through a filter and a REST endpoint.
- * Version: 1.4.0
+ * Version: 1.4.1
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,7 +30,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 unset($honeill_visitor_country_detection_autoload);
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.4.0', array('settings_page_honeill-visitor-country-detection'));
+Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.4.1', array('settings_page_honeill-visitor-country-detection'));
 
 /* ---------------------------------------------------------------------------
  * Storage paths + credentials

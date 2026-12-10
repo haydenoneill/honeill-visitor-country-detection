@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -117,6 +117,10 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 
 == Changelog ==
 
+= 1.5.1 =
+* Security: the bundled MaxMind reader library is updated from 1.13.1 to 1.15.0, which rejects malformed databases more strictly. (The 1.5.0 changelog listed this update, but 1.5.0 still shipped 1.13.1.)
+* Added a `composer.lock`, so the bundled library version is recorded exactly.
+
 = 1.5.0 =
 * New: continent and EU membership, through the `honeill_visitor_country_detection_continent_code` and `honeill_visitor_country_detection_in_eu` filters and in the REST response.
 * New: the settings screen shows the IP address and country the plugin detects for you, and has a box for looking up any IP address.
@@ -124,7 +128,6 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * New: WP-CLI commands: `wp honeill-country status`, `wp honeill-country update` and `wp honeill-country lookup <ip>`.
 * Licence: MaxMind's GeoLite licence requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin now warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the licence key is removed.
 * Privacy: suggested privacy policy text explains how visitors' IP addresses are used. Cached results are now stored under a salted hash of the IP address instead of a plain MD5, which could be reversed.
-* Security: the bundled MaxMind reader library is updated from 1.13.1 to 1.15.0, which rejects malformed databases more strictly.
 * Accessibility: the settings screen's status tables have proper row headers, and its buttons are no longer inside a paragraph (invalid HTML).
 * Changed: the usage statistics question only appears on the plugin's own page, and can be dismissed.
 
@@ -177,6 +180,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.5.1 =
+Updates the bundled MaxMind reader library to 1.15.0.
 
 = 1.5.0 =
 Adds continent and EU membership, a test lookup, Site Health and WP-CLI, follows MaxMind's 30-day licence rule, and updates the MaxMind reader library.

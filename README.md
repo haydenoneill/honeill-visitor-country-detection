@@ -1,6 +1,6 @@
 # Honeill Visitor Country Detection
 
-Detect a visitor's country (ISO 3166-1 alpha-2, e.g. `GB`) from their IP address, using MaxMind GeoLite2 or Cloudflare's country header when available. The result is exposed through one filter and a REST endpoint.
+Detect a visitor's country (ISO 3166-1 alpha-2, e.g. `GB`), continent and EU membership from their IP address, using MaxMind GeoLite2 or Cloudflare's country header when available. The results are exposed through filters, a REST endpoint and WP-CLI.
 
 [![WordPress.org](https://img.shields.io/wordpress/plugin/v/honeill-visitor-country-detection?label=WordPress.org)](https://wordpress.org/plugins/honeill-visitor-country-detection/)
 ![Requires WordPress 5.6+](https://img.shields.io/badge/WordPress-5.6%2B-21759b)
@@ -12,7 +12,9 @@ Detect a visitor's country (ISO 3166-1 alpha-2, e.g. `GB`) from their IP address
 ## Usage
 
 ```php
-$country = apply_filters( 'honeill_visitor_country_detection_country_code', '' );
+$country   = apply_filters( 'honeill_visitor_country_detection_country_code', '' );   // 'GB'
+$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // 'EU'
+$in_eu     = apply_filters( 'honeill_visitor_country_detection_in_eu', false );       // false
 
 if ( $country === 'GB' ) {
     // visitor is in the United Kingdom
@@ -24,10 +26,12 @@ It returns a two-letter code, or `''` when the country can't be determined (loca
 REST:
 
 ```
-GET /wp-json/honeill-visitor-country-detection/v1/country   →   { "country": "GB" }
+GET /wp-json/honeill-visitor-country-detection/v1/country   →   { "country": "GB", "continent": "EU", "in_eu": false }
 ```
 
-The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another.
+The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another. If your pages are cached, use the REST endpoint from JavaScript rather than the filters in PHP.
+
+WP-CLI: `wp honeill-country status`, `wp honeill-country update`, `wp honeill-country lookup 81.2.69.160`. The settings screen also shows what it detects for you and has a test lookup box, and Site Health warns when the database is missing or out of date.
 
 ## Setup
 
@@ -44,6 +48,8 @@ define( 'HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY', 'your-key' );
 
 The GeoLite2 database is **not** bundled, because MaxMind's licence doesn't allow redistribution. Each site downloads its own copy with its own key.
 
+MaxMind's licence also requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the key is removed.
+
 ## Security model
 
 - **Visitor IP:** `X-Forwarded-For` is read from the right, and only hops from trusted proxies are skipped: private/loopback addresses, Cloudflare's published ranges, and anything you add. Entries a visitor adds themselves are ignored. Cloudflare's `CF-IPCountry` is only believed when the request really came through Cloudflare.
@@ -53,6 +59,8 @@ The GeoLite2 database is **not** bundled, because MaxMind's licence doesn't allo
 - **Downloads:** MaxMind's current endpoint is used with HTTP Basic auth, so the key is never put in a URL. The storage redirect is followed without credentials. Size and unpacked size are capped. The archive is parsed without Phar. Every download is opened and checked to be a Country database before it atomically replaces the current one.
 - The licence key is write-only in the admin and scrubbed from every error message.
 
+- **Privacy:** visitor IPs are looked up on the server and never stored or sent anywhere. Cache keys are a salted `wp_hash()` of the IP, not a reversible MD5. Suggested privacy policy text is added for the site owner.
+
 Use the country for content, never for access control: a VPN changes it.
 
 ## Usage statistics (opt-in)
@@ -61,7 +69,7 @@ The plugin can send basic, non-personal site information (site address, WordPres
 
 ## Development
 
-Git is the source of truth. Releasing: bump `Version:` in the plugin header, `Stable tag:` and the changelog in `readme.txt`, push to `main`, then run `wp-release`. It pushes a signed tag, and the release workflow verifies it, runs Plugin Check and deploys to [WordPress.org](https://plugins.svn.wordpress.org/honeill-visitor-country-detection/). `vendor/` is committed on purpose, because the plugin ships the pure-PHP [maxmind-db/reader](https://github.com/maxmind/MaxMind-DB-Reader-php) library (Apache-2.0). To update it, run `composer update`.
+Logic checks that don't need WordPress run with `php tests/run.php` (CI runs them too). Git is the source of truth. Releasing: bump `Version:` in the plugin header, `Stable tag:` and the changelog in `readme.txt`, push to `main`, then run `wp-release`. It pushes a signed tag, and the release workflow verifies it, runs Plugin Check and deploys to [WordPress.org](https://plugins.svn.wordpress.org/honeill-visitor-country-detection/). `vendor/` is committed on purpose, because the plugin ships the pure-PHP [maxmind-db/reader](https://github.com/maxmind/MaxMind-DB-Reader-php) library (Apache-2.0). To update it, run `composer update maxmind-db/reader` and commit `vendor/`.
 
 ```
 honeill-visitor-country-detection.php   main plugin file
@@ -69,6 +77,7 @@ includes/telemetry.php                  opt-in usage statistics
 uninstall.php                           removes options, schedule and database (every site on multisite)
 vendor/                                 maxmind-db/reader + Composer autoloader
 readme.txt                              WordPress.org readme (changelog lives here)
+tests/run.php                           logic checks (not shipped)
 ```
 
 ## Licence

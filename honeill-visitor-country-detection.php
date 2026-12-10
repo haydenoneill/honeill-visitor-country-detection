@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Honeill Visitor Country Detection
- * Description: Show the right content to the right country. Detects a visitor's country from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — and exposes it through a filter and a REST endpoint.
- * Version: 1.4.1
+ * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
+ * Version: 1.5.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,7 +30,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 unset($honeill_visitor_country_detection_autoload);
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.4.1', array('settings_page_honeill-visitor-country-detection'));
+Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.5.0', array('settings_page_honeill-visitor-country-detection'));
 
 /* ---------------------------------------------------------------------------
  * Storage paths + credentials
@@ -129,7 +129,7 @@ function honeill_visitor_country_detection_account_id() {
  * ------------------------------------------------------------------------- */
 
 /**
- * Cloudflare's published edge ranges (cloudflare.com/ips, last changed 28 Sep 2023). Requests
+ * Cloudflare's published edge ranges (cloudflare.com/ips; unchanged since 28 Sep 2023, checked 10 Dec 2026). Requests
  * relayed by one of these carry the real visitor in X-Forwarded-For and a trustworthy
  * CF-IPCountry header.
  */
@@ -264,75 +264,148 @@ function honeill_visitor_country_detection_client_ip() {
     return (string) apply_filters('honeill_visitor_country_detection_client_ip', $resolved['ip']);
 }
 
+/** A downloaded database older than this is past MaxMind's limit and is no longer used (GeoLite EULA §3). */
+const HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS = 30;
+/** After this many days without a successful update, the settings screen and Site Health warn. */
+const HONEILL_VISITOR_COUNTRY_DETECTION_WARN_AGE_DAYS = 14;
+
+/** The 27 EU member states (ISO 3166-1 alpha-2). Used when the country comes from Cloudflare's header. */
+function honeill_visitor_country_detection_eu_countries() {
+    return array('AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE');
+}
+
+/**
+ * Look one IP address up in the database. Returns array( 'country' => 'GB', 'continent' => 'EU',
+ * 'in_eu' => false ), with empty values when the address isn't in the database or no usable
+ * database is installed. Never cached, so it suits the settings screen's test box and WP-CLI.
+ */
+function honeill_visitor_country_detection_lookup($ip) {
+    $result = array('country' => '', 'continent' => '', 'in_eu' => false);
+    $reader = honeill_visitor_country_detection_reader();
+
+    if (!$reader || !filter_var($ip, FILTER_VALIDATE_IP)) {
+        return $result;
+    }
+
+    try {
+        $record = $reader->get($ip);
+    } catch (\Throwable $e) {
+        return $result; // bad IP / corrupt DB — fail soft
+    }
+
+    // A few networks (anycast, some mobile/satellite ranges) only carry the country the block is registered to.
+    $place = isset($record['country']['iso_code']) ? $record['country'] : (isset($record['registered_country']['iso_code']) ? $record['registered_country'] : array());
+    $code = isset($place['iso_code']) ? strtoupper((string) $place['iso_code']) : '';
+    if (ctype_alpha($code) && strlen($code) === 2) {
+        $result['country'] = $code;
+        $result['in_eu'] = !empty($place['is_in_european_union']);
+    }
+    $continent = isset($record['continent']['code']) ? strtoupper((string) $record['continent']['code']) : '';
+    if (ctype_alpha($continent) && strlen($continent) === 2) {
+        $result['continent'] = $continent;
+    }
+
+    return $result;
+}
+
+/**
+ * Everything known about the current visitor: array( 'country', 'continent', 'in_eu' ). Behind
+ * Cloudflare its own country header is exact and costs nothing (XX = unknown, T1 = Tor); the
+ * database still supplies the continent when one is installed. Database results are cached per
+ * IP in the object cache — never the database, because the IP can come from a header and per-IP
+ * rows could be grown without bound. The cache key is a salted hash, so cached entries don't
+ * reveal the address. Non-persistent cache = per-request memo; Redis/Memcached = shared, TTL'd
+ * and evicted.
+ */
+function honeill_visitor_country_detection_visitor() {
+    static $visitor = null;
+
+    if ($visitor !== null) {
+        return $visitor;
+    }
+
+    $visitor = array('country' => '', 'continent' => '', 'in_eu' => false);
+    $ip = honeill_visitor_country_detection_client_ip();
+
+    if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+        $cache_key = wp_hash($ip, 'nonce');
+        $cached = wp_cache_get($cache_key, 'honeill_visitor_country_detection');
+        if (is_array($cached) && isset($cached['country'], $cached['continent'], $cached['in_eu'])) {
+            $visitor = $cached;
+        } else {
+            $visitor = honeill_visitor_country_detection_lookup($ip);
+            wp_cache_set($cache_key, $visitor, 'honeill_visitor_country_detection', 10 * MINUTE_IN_SECONDS);
+        }
+    }
+
+    $resolved = honeill_visitor_country_detection_resolve();
+    if ($resolved['cloudflare'] && !empty($_SERVER['HTTP_CF_IPCOUNTRY'])) {
+        $code = strtoupper(sanitize_text_field(wp_unslash($_SERVER['HTTP_CF_IPCOUNTRY'])));
+        if (preg_match('/^[A-Z]{2}$/', $code) && !in_array($code, array('XX', 'T1'), true)) {
+            $visitor['country'] = $code;
+            $visitor['in_eu'] = in_array($code, honeill_visitor_country_detection_eu_countries(), true);
+        }
+    }
+
+    return $visitor;
+}
+
 /**
  * Visitor country (ISO-3166-1 alpha-2), exposed via `honeill_visitor_country_detection_country_code`.
- * A value already supplied by an earlier callback is kept. Cached per IP (including negative
- * results) in the object cache — never the database, because the IP can come from a header and
- * per-IP DB rows could be grown without bound. Non-persistent cache = per-request memo;
- * Redis/Memcached = shared, TTL'd and evicted. Returns '' when undetermined — the caller decides
- * the fallback.
+ * A value already supplied by an earlier callback is kept. Returns '' when undetermined — the
+ * caller decides the fallback.
  */
 add_filter('honeill_visitor_country_detection_country_code', 'honeill_visitor_country_detection_detect_country');
 function honeill_visitor_country_detection_detect_country($cc = '') {
     if (is_string($cc) && $cc !== '') {
         return $cc;
     }
-
-    // Behind Cloudflare its own country header is exact and costs nothing (XX = unknown, T1 = Tor).
-    $resolved = honeill_visitor_country_detection_resolve();
-    if ($resolved['cloudflare'] && !empty($_SERVER['HTTP_CF_IPCOUNTRY'])) {
-        $code = strtoupper(sanitize_text_field(wp_unslash($_SERVER['HTTP_CF_IPCOUNTRY'])));
-        if (preg_match('/^[A-Z]{2}$/', $code) && !in_array($code, array('XX', 'T1'), true)) {
-            return $code;
-        }
-    }
-
-    $ip = honeill_visitor_country_detection_client_ip();
-
-    if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-        return ''; // local/dev/private — nothing to resolve
-    }
-
-    $cache_key = md5($ip);
-    $cached = wp_cache_get($cache_key, 'honeill_visitor_country_detection');
-    if (is_string($cached)) {
-        return $cached;
-    }
-
-    $result = '';
-    $reader = honeill_visitor_country_detection_reader();
-
-    if ($reader) {
-        try {
-            $record = $reader->get($ip);
-            // A few networks (anycast, some mobile/satellite ranges) only carry the country the block is registered to.
-            if (isset($record['country']['iso_code'])) {
-                $code = strtoupper((string) $record['country']['iso_code']);
-            } elseif (isset($record['registered_country']['iso_code'])) {
-                $code = strtoupper((string) $record['registered_country']['iso_code']);
-            } else {
-                $code = '';
-            }
-            if (ctype_alpha($code) && strlen($code) === 2) {
-                $result = $code;
-            }
-        } catch (\Throwable $e) {
-            $result = ''; // bad IP / corrupt DB — fail soft
-        }
-    }
-
-    wp_cache_set($cache_key, $result, 'honeill_visitor_country_detection', 10 * MINUTE_IN_SECONDS);
-    return $result;
+    $visitor = honeill_visitor_country_detection_visitor();
+    return $visitor['country'];
 }
 
-/** One reader per request (opening it parses the database metadata). False when unavailable. */
+/** Visitor continent code (AF, AN, AS, EU, NA, OC, SA) via `honeill_visitor_country_detection_continent_code`; '' when unknown. */
+add_filter('honeill_visitor_country_detection_continent_code', 'honeill_visitor_country_detection_detect_continent');
+function honeill_visitor_country_detection_detect_continent($code = '') {
+    if (is_string($code) && $code !== '') {
+        return $code;
+    }
+    $visitor = honeill_visitor_country_detection_visitor();
+    return $visitor['continent'];
+}
+
+/** Whether the visitor is in an EU member state, via `honeill_visitor_country_detection_in_eu`. False when unknown. */
+add_filter('honeill_visitor_country_detection_in_eu', 'honeill_visitor_country_detection_detect_in_eu');
+function honeill_visitor_country_detection_detect_in_eu($in_eu = false) {
+    if ($in_eu === true) {
+        return true;
+    }
+    $visitor = honeill_visitor_country_detection_visitor();
+    return (bool) $visitor['in_eu'];
+}
+
+/** Age of the installed database in days (from when it was downloaded), or null when there is none. */
+function honeill_visitor_country_detection_db_age_days() {
+    $db = honeill_visitor_country_detection_db_path();
+    if (!is_readable($db)) {
+        return null;
+    }
+    $mtime = (int) filemtime($db);
+    return $mtime > 0 ? max(0, intdiv(time() - $mtime, DAY_IN_SECONDS)) : null;
+}
+
+/**
+ * One reader per request (opening it parses the database metadata). False when unavailable,
+ * including when the database is older than MaxMind allows.
+ */
 function honeill_visitor_country_detection_reader() {
     static $reader = null;
 
     if ($reader === null) {
         $reader = false;
         $db = honeill_visitor_country_detection_db_path();
-        if (class_exists('MaxMind\\Db\\Reader') && is_readable($db)) {
+        $age = honeill_visitor_country_detection_db_age_days();
+        if (class_exists('MaxMind\\Db\\Reader') && $age !== null && $age <= HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS) {
             try {
                 $reader = new \MaxMind\Db\Reader($db);
             } catch (\Throwable $e) {
@@ -345,8 +418,42 @@ function honeill_visitor_country_detection_reader() {
 }
 
 /**
- * REST: GET /wp-json/honeill-visitor-country-detection/v1/country  ->  { "country": "GB" }
- * Returns the caller's own country code. Public — it only ever exposes the requester's own country.
+ * MaxMind's GeoLite licence requires an outdated database to be destroyed within 30 days of a
+ * newer release, and every copy to be destroyed when the licence ends. Runs daily and on admin
+ * page loads: a database that hasn't been updated for 30 days is deleted, with the reason recorded
+ * so the settings screen can explain it.
+ */
+function honeill_visitor_country_detection_enforce_licence() {
+    $age = honeill_visitor_country_detection_db_age_days();
+    if ($age === null || $age <= HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS) {
+        return;
+    }
+    honeill_visitor_country_detection_delete_database();
+    update_option('honeill_visitor_country_detection_last_error', array(
+        'time'    => time(),
+        /* translators: %d: number of days. */
+        'message' => sprintf(__('The database hadn\'t been updated for %d days, so it was deleted, as MaxMind\'s licence requires. Fix the problem with the updates (see the last error), then click "Update database now".', 'honeill-visitor-country-detection'), $age),
+    ), false);
+}
+add_action('honeill_visitor_country_detection_licence_check', 'honeill_visitor_country_detection_enforce_licence');
+add_action('admin_init', 'honeill_visitor_country_detection_enforce_licence');
+
+/** Delete every copy of the database this plugin has downloaded (and any half-finished download). */
+function honeill_visitor_country_detection_delete_database() {
+    $dir = honeill_visitor_country_detection_dir();
+    $files = array_merge((array) glob($dir . '/GeoLite2-Country*.mmdb'), (array) glob($dir . '/GeoLite2-Country*.tmp'));
+    foreach ($files as $file) {
+        if (is_string($file) && is_file($file)) {
+            wp_delete_file($file);
+        }
+    }
+    delete_option('honeill_visitor_country_detection_last_updated');
+}
+
+/**
+ * REST: GET /wp-json/honeill-visitor-country-detection/v1/country
+ *   ->  { "country": "GB", "continent": "EU", "in_eu": false }
+ * Returns the caller's own location. Public — it only ever exposes the requester's own country.
  */
 add_action('rest_api_init', 'honeill_visitor_country_detection_register_rest');
 function honeill_visitor_country_detection_register_rest() {
@@ -358,7 +465,11 @@ function honeill_visitor_country_detection_register_rest() {
 }
 function honeill_visitor_country_detection_rest_country() {
     // Result varies per visitor IP — never let a CDN/page cache share it between visitors.
-    $response = new WP_REST_Response(array('country' => apply_filters('honeill_visitor_country_detection_country_code', '')));
+    $response = new WP_REST_Response(array(
+        'country'   => apply_filters('honeill_visitor_country_detection_country_code', ''),
+        'continent' => apply_filters('honeill_visitor_country_detection_continent_code', ''),
+        'in_eu'     => (bool) apply_filters('honeill_visitor_country_detection_in_eu', false),
+    ));
     foreach (wp_get_nocache_headers() as $name => $value) {
         $response->header($name, $value);
     }
@@ -598,13 +709,15 @@ function honeill_visitor_country_detection_maybe_schedule() {
     if (honeill_visitor_country_detection_license_key() !== '' && !wp_next_scheduled('honeill_visitor_country_detection_refresh')) {
         wp_schedule_event(time() + HOUR_IN_SECONDS, 'honeill_visitor_country_detection_weekly', 'honeill_visitor_country_detection_refresh');
     }
+    // The licence check runs daily for as long as a database could be on disk.
+    if (!wp_next_scheduled('honeill_visitor_country_detection_licence_check')) {
+        wp_schedule_event(time() + DAY_IN_SECONDS, 'daily', 'honeill_visitor_country_detection_licence_check');
+    }
 }
 
 function honeill_visitor_country_detection_unschedule() {
-    $timestamp = wp_next_scheduled('honeill_visitor_country_detection_refresh');
-    if ($timestamp) {
-        wp_unschedule_event($timestamp, 'honeill_visitor_country_detection_refresh');
-    }
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_licence_check');
 }
 
 // Keep the schedule alive whenever a key is present (e.g. set via constant).
@@ -644,6 +757,188 @@ function honeill_visitor_country_detection_activate() {
 register_deactivation_hook(__FILE__, 'honeill_visitor_country_detection_unschedule');
 
 /* ---------------------------------------------------------------------------
+ * Privacy (UK GDPR / GDPR)
+ * ------------------------------------------------------------------------- */
+
+/** Suggested privacy policy text: visitor IP addresses are personal data, even when only used for a lookup. */
+add_action('admin_init', 'honeill_visitor_country_detection_privacy_policy');
+function honeill_visitor_country_detection_privacy_policy() {
+    if (!function_exists('wp_add_privacy_policy_content')) {
+        return;
+    }
+    $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Visitor Country Detection works out which country each visitor is in from their IP address, on your own server. The address is not stored by the plugin and is never sent to MaxMind or anyone else. If your site has a persistent object cache (such as Redis or Memcached), the result is kept there for up to 10 minutes under a scrambled key that doesn\'t reveal the address. Explain why your site uses the visitor\'s country.', 'honeill-visitor-country-detection') . '</p>'
+        . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-visitor-country-detection') . ' </strong>'
+        . esc_html__('When you visit this site, we use your IP address to work out which country you are in, so we can show you content for your region. This happens on our own server: your IP address is not stored for this purpose or shared with anyone. The lookup uses GeoLite2 data created by MaxMind.', 'honeill-visitor-country-detection') . '</p>';
+    wp_add_privacy_policy_content(__('Honeill Visitor Country Detection', 'honeill-visitor-country-detection'), wp_kses_post($content));
+}
+
+/* ---------------------------------------------------------------------------
+ * Site Health
+ * ------------------------------------------------------------------------- */
+
+add_filter('site_status_tests', 'honeill_visitor_country_detection_site_health_tests');
+function honeill_visitor_country_detection_site_health_tests($tests) {
+    $tests['direct']['honeill_visitor_country_detection'] = array(
+        'label' => __('Visitor country database', 'honeill-visitor-country-detection'),
+        'test'  => 'honeill_visitor_country_detection_site_health',
+    );
+    return $tests;
+}
+
+/**
+ * The state of the country database for Site Health.
+ *
+ * @return array<string,mixed>
+ */
+function honeill_visitor_country_detection_site_health() {
+    $age = honeill_visitor_country_detection_db_age_days();
+    $link = '<p><a href="' . esc_url(honeill_visitor_country_detection_settings_url()) . '">' . esc_html__('Open the country detection settings', 'honeill-visitor-country-detection') . '</a></p>';
+    $result = array(
+        'label'       => __('The visitor country database is installed and up to date', 'honeill-visitor-country-detection'),
+        'status'      => 'good',
+        'badge'       => array('label' => __('Visitor country', 'honeill-visitor-country-detection'), 'color' => 'blue'),
+        'description' => '<p>' . esc_html__('Honeill Visitor Country Detection can look visitors\' countries up, and the GeoLite2 database is being refreshed every week.', 'honeill-visitor-country-detection') . '</p>',
+        'actions'     => $link,
+        'test'        => 'honeill_visitor_country_detection',
+    );
+
+    if (!function_exists('gzdecode') || !class_exists('MaxMind\\Db\\Reader')) {
+        $result['status'] = 'critical';
+        $result['label'] = __('Visitor country detection can\'t download its database', 'honeill-visitor-country-detection');
+        $result['description'] = '<p>' . esc_html(!function_exists('gzdecode') ? __('The PHP zlib extension is missing. Ask your host to enable it.', 'honeill-visitor-country-detection') : __('The bundled MaxMind reader library is missing. Reinstall the plugin.', 'honeill-visitor-country-detection')) . '</p>';
+    } elseif ($age === null) {
+        $result['status'] = 'recommended';
+        $result['label'] = __('The visitor country database hasn\'t been downloaded', 'honeill-visitor-country-detection');
+        $result['description'] = '<p>' . esc_html__('Without it, visitors\' countries can only be detected behind Cloudflare. Add your MaxMind account ID and licence key in the settings.', 'honeill-visitor-country-detection') . '</p>';
+    } elseif ($age > HONEILL_VISITOR_COUNTRY_DETECTION_WARN_AGE_DAYS) {
+        $result['status'] = 'critical';
+        /* translators: %d: number of days. */
+        $result['label'] = sprintf(__('The visitor country database hasn\'t been updated for %d days', 'honeill-visitor-country-detection'), $age);
+        /* translators: %d: number of days. */
+        $result['description'] = '<p>' . esc_html(sprintf(__('MaxMind\'s licence doesn\'t allow an outdated database to be used for more than %d days after a newer one is released, so the plugin will delete it then. Check the last error in the settings, then update the database.', 'honeill-visitor-country-detection'), HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS)) . '</p>';
+    }
+
+    return $result;
+}
+
+/* ---------------------------------------------------------------------------
+ * Test lookup (settings screen)
+ * ------------------------------------------------------------------------- */
+
+add_action('admin_post_honeill_visitor_country_detection_lookup', 'honeill_visitor_country_detection_handle_lookup');
+function honeill_visitor_country_detection_handle_lookup() {
+    if (!current_user_can('manage_options')) {
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+    }
+    check_admin_referer('honeill_visitor_country_detection_lookup');
+
+    // phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
+    $ip = isset($_POST['ip']) ? trim(sanitize_text_field(wp_unslash($_POST['ip']))) : '';
+
+    if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+        $notice = array('type' => 'error', 'msg' => __('That isn\'t a valid IPv4 or IPv6 address.', 'honeill-visitor-country-detection'));
+    } elseif (!honeill_visitor_country_detection_reader()) {
+        $notice = array('type' => 'warning', 'msg' => __('No usable database is installed, so nothing can be looked up yet.', 'honeill-visitor-country-detection'));
+    } else {
+        $found = honeill_visitor_country_detection_lookup($ip);
+        $notice = array(
+            'type' => $found['country'] !== '' ? 'success' : 'warning',
+            'msg'  => $found['country'] !== ''
+                /* translators: 1: IP address, 2: country code, 3: continent code, 4: "yes" or "no". */
+                ? sprintf(__('%1$s: country %2$s, continent %3$s, in the EU: %4$s.', 'honeill-visitor-country-detection'), $ip, $found['country'], $found['continent'] !== '' ? $found['continent'] : '—', $found['in_eu'] ? __('yes', 'honeill-visitor-country-detection') : __('no', 'honeill-visitor-country-detection'))
+                /* translators: %s: IP address. */
+                : sprintf(__('%s isn\'t in the database (private, reserved or unallocated addresses never are).', 'honeill-visitor-country-detection'), $ip),
+        );
+    }
+
+    honeill_visitor_country_detection_set_notice($notice);
+    wp_safe_redirect(honeill_visitor_country_detection_settings_url());
+    exit;
+}
+
+/* ---------------------------------------------------------------------------
+ * WP-CLI: wp honeill-country update|status|lookup
+ * ------------------------------------------------------------------------- */
+
+if (defined('WP_CLI') && WP_CLI) {
+    /**
+     * Manage the visitor country database and look addresses up.
+     */
+    final class Honeill_Visitor_Country_Detection_CLI
+    {
+        /**
+         * Download the newest GeoLite2 country database now.
+         *
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function update($args, $assoc): void
+        {
+            $result = honeill_visitor_country_detection_update_database();
+            if (is_wp_error($result)) {
+                WP_CLI::error($result->get_error_message());
+            }
+            WP_CLI::success('Database updated.');
+        }
+
+        /**
+         * Show whether the database is installed, how old it is, and when it next updates.
+         *
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function status($args, $assoc): void
+        {
+            $age = honeill_visitor_country_detection_db_age_days();
+            $next = wp_next_scheduled('honeill_visitor_country_detection_refresh');
+            $error = get_option('honeill_visitor_country_detection_last_error', array());
+            $rows = array(
+                array('item' => 'licence key', 'value' => honeill_visitor_country_detection_license_key() !== '' ? 'set' : 'not set'),
+                array('item' => 'account ID', 'value' => honeill_visitor_country_detection_account_id() !== '' ? 'set' : 'not set'),
+                array('item' => 'database', 'value' => $age === null ? 'not installed' : sprintf('installed, %d day(s) old', $age)),
+                array('item' => 'next update', 'value' => $next ? gmdate('Y-m-d H:i', $next) . ' UTC' : 'not scheduled'),
+                array('item' => 'last error', 'value' => is_array($error) && !empty($error['message']) ? $error['message'] : 'none'),
+            );
+            WP_CLI\Utils\format_items('table', $rows, array('item', 'value'));
+        }
+
+        /**
+         * Look an IP address up in the database.
+         *
+         * ## OPTIONS
+         *
+         * <ip>
+         * : The IPv4 or IPv6 address.
+         *
+         * [--format=<format>]
+         * : table or json. Default table.
+         *
+         * ## EXAMPLES
+         *
+         *     wp honeill-country lookup 81.2.69.160
+         *
+         * @param array<int,string>    $args
+         * @param array<string,string> $assoc
+         */
+        public function lookup($args, $assoc): void
+        {
+            $ip = (string) ($args[0] ?? '');
+            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                WP_CLI::error('That isn\'t a valid IP address.');
+            }
+            if (!honeill_visitor_country_detection_reader()) {
+                WP_CLI::error('No usable database is installed. Run: wp honeill-country update');
+            }
+            $found = honeill_visitor_country_detection_lookup($ip);
+            $found['in_eu'] = $found['in_eu'] ? 'yes' : 'no';
+            WP_CLI\Utils\format_items($assoc['format'] ?? 'table', array(array('ip' => $ip) + $found), array('ip', 'country', 'continent', 'in_eu'));
+        }
+    }
+
+    WP_CLI::add_command('honeill-country', 'Honeill_Visitor_Country_Detection_CLI');
+}
+
+/* ---------------------------------------------------------------------------
  * Settings screen (Settings → Honeill Visitor Country Detection)
  * ------------------------------------------------------------------------- */
 
@@ -658,6 +953,19 @@ function honeill_visitor_country_detection_menu() {
     );
 }
 
+add_action('admin_enqueue_scripts', 'honeill_visitor_country_detection_admin_assets');
+function honeill_visitor_country_detection_admin_assets($hook) {
+    if ($hook !== 'settings_page_honeill-visitor-country-detection') {
+        return;
+    }
+    wp_register_style('honeill-visitor-country-detection', false, array(), '1.5.0');
+    wp_enqueue_style('honeill-visitor-country-detection');
+    wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 16px}.honeill-vcd-actions form{display:inline}');
+    wp_register_script('honeill-visitor-country-detection', '', array(), '1.5.0', true);
+    wp_enqueue_script('honeill-visitor-country-detection');
+    wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});");
+}
+
 function honeill_visitor_country_detection_settings_url() {
     return admin_url('options-general.php?page=honeill-visitor-country-detection');
 }
@@ -668,6 +976,10 @@ function honeill_visitor_country_detection_set_notice($result) {
         $notice = array('type' => 'success', 'msg' => __('Database downloaded and updated successfully.', 'honeill-visitor-country-detection'));
     } elseif (is_wp_error($result)) {
         $notice = array('type' => 'error', 'msg' => $result->get_error_message());
+    } elseif ($result === 'removed') {
+        $notice = array('type' => 'info', 'msg' => __('Licence key removed. The downloaded database was deleted too, as MaxMind\'s licence requires.', 'honeill-visitor-country-detection'));
+    } elseif (is_array($result)) {
+        $notice = $result;
     } else {
         $notice = array('type' => 'info', 'msg' => __('Settings saved.', 'honeill-visitor-country-detection'));
     }
@@ -714,8 +1026,11 @@ function honeill_visitor_country_detection_handle_remove() {
     check_admin_referer('honeill_visitor_country_detection_remove');
 
     delete_option('honeill_visitor_country_detection_license_key');
-    honeill_visitor_country_detection_unschedule();
-    honeill_visitor_country_detection_set_notice('saved');
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
+    // Without a licence there's no right to keep MaxMind's data, so the database goes too.
+    honeill_visitor_country_detection_delete_database();
+    delete_option('honeill_visitor_country_detection_last_error');
+    honeill_visitor_country_detection_set_notice('removed');
 
     wp_safe_redirect(honeill_visitor_country_detection_settings_url());
     exit;
@@ -762,6 +1077,12 @@ function honeill_visitor_country_detection_settings_page() {
             esc_attr($notice['type']),
             esc_html($notice['msg'])
         );
+    }
+
+    $age = honeill_visitor_country_detection_db_age_days();
+    if ($age !== null && $age > HONEILL_VISITOR_COUNTRY_DETECTION_WARN_AGE_DAYS) {
+        /* translators: 1: age of the database in days, 2: the limit in days. */
+        echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('The database hasn\'t been updated for %1$d days. MaxMind\'s licence doesn\'t allow an outdated database to be kept for more than %2$d days after a newer one is released, so it will be deleted then. Check "Last update failed" below and fix the problem, then click "Update database now".', 'honeill-visitor-country-detection'), $age, HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS)) . '</p></div>';
     }
 
     if ($key !== '' && $account_id === '') {
@@ -812,7 +1133,7 @@ function honeill_visitor_country_detection_settings_page() {
 
     // Manual refresh + remove buttons.
     if ($key !== '') {
-        echo '<p class="submit" style="margin-top:-10px">';
+        echo '<div class="honeill-vcd-actions">';
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
         wp_nonce_field('honeill_visitor_country_detection_update');
@@ -821,19 +1142,19 @@ function honeill_visitor_country_detection_settings_page() {
         echo '</form>';
 
         if (!$by_const) {
-            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
+            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" data-confirm="' . esc_attr__('Remove the licence key? The downloaded database is deleted too, because MaxMind\'s licence doesn\'t allow keeping it without one.', 'honeill-visitor-country-detection') . '">';
             wp_nonce_field('honeill_visitor_country_detection_remove');
             echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_remove">';
-            submit_button(__('Remove key', 'honeill-visitor-country-detection'), 'delete', 'submit', false);
+            submit_button(__('Remove key and delete the database', 'honeill-visitor-country-detection'), 'delete', 'submit', false);
             echo '</form>';
         }
 
-        echo '</p>';
+        echo '</div>';
     }
 
     // Status table.
     echo '<h2>' . esc_html__('Status', 'honeill-visitor-country-detection') . '</h2>';
-    echo '<table class="widefat striped" style="max-width:640px"><tbody>';
+    echo '<table class="widefat striped" style="max-width:640px"><caption class="screen-reader-text">' . esc_html__('Status', 'honeill-visitor-country-detection') . '</caption><tbody>';
 
     honeill_visitor_country_detection_status_row(
         __('Account ID', 'honeill-visitor-country-detection'),
@@ -846,7 +1167,8 @@ function honeill_visitor_country_detection_settings_page() {
 
     if ($has_db) {
         $size = size_format((int) filesize($db));
-        honeill_visitor_country_detection_status_row(__('Database', 'honeill-visitor-country-detection'), esc_html__('Installed', 'honeill-visitor-country-detection') . ' (' . esc_html($size) . ')', true);
+        /* translators: 1: file size, 2: age in days. */
+        honeill_visitor_country_detection_status_row(__('Database', 'honeill-visitor-country-detection'), sprintf(_n('Installed (%1$s, downloaded %2$d day ago)', 'Installed (%1$s, downloaded %2$d days ago)', (int) $age, 'honeill-visitor-country-detection'), $size, (int) $age));
         $when = $updated ? wp_date(get_option('date_format') . ' ' . get_option('time_format'), $updated) : '';
         if ($when) {
             honeill_visitor_country_detection_status_row(__('Last updated', 'honeill-visitor-country-detection'), $when);
@@ -877,16 +1199,36 @@ function honeill_visitor_country_detection_settings_page() {
 
     echo '</tbody></table>';
 
+    // What the plugin sees for this request, and a test box.
+    $visitor = honeill_visitor_country_detection_visitor();
+    $resolved = honeill_visitor_country_detection_resolve();
+    echo '<h2>' . esc_html__('Check it works', 'honeill-visitor-country-detection') . '</h2>';
+    echo '<table class="widefat striped" style="max-width:640px"><caption class="screen-reader-text">' . esc_html__('Your detected location', 'honeill-visitor-country-detection') . '</caption><tbody>';
+    honeill_visitor_country_detection_status_row(__('Your IP address', 'honeill-visitor-country-detection'), $resolved['ip'] !== '' ? $resolved['ip'] : __('Not detected', 'honeill-visitor-country-detection'));
+    honeill_visitor_country_detection_status_row(__('Your country', 'honeill-visitor-country-detection'), $visitor['country'] !== '' ? $visitor['country'] . ($resolved['cloudflare'] ? ' ' . __('(from Cloudflare)', 'honeill-visitor-country-detection') : '') : __('Unknown (a private or local address, or no database yet)', 'honeill-visitor-country-detection'));
+    honeill_visitor_country_detection_status_row(__('Your continent', 'honeill-visitor-country-detection'), $visitor['continent'] !== '' ? $visitor['continent'] : '—');
+    honeill_visitor_country_detection_status_row(__('In the EU', 'honeill-visitor-country-detection'), $visitor['country'] === '' ? '—' : ($visitor['in_eu'] ? __('Yes', 'honeill-visitor-country-detection') : __('No', 'honeill-visitor-country-detection')));
+    echo '</tbody></table>';
+
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:12px">';
+    wp_nonce_field('honeill_visitor_country_detection_lookup');
+    echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_lookup">';
+    echo '<label for="honeill_visitor_country_detection_test_ip">' . esc_html__('Look up any IP address', 'honeill-visitor-country-detection') . '</label> ';
+    echo '<input id="honeill_visitor_country_detection_test_ip" name="ip" type="text" class="regular-text" inputmode="text" autocomplete="off" placeholder="81.2.69.160"> ';
+    submit_button(__('Look up', 'honeill-visitor-country-detection'), 'secondary', 'submit', false);
+    echo '</form>';
+
     // Developer usage.
     echo '<h2>' . esc_html__('Use it in your code', 'honeill-visitor-country-detection') . '</h2>';
-    echo '<p>' . esc_html__('Read the visitor country (ISO 3166-1 alpha-2, e.g. GB) anywhere in your theme or plugin:', 'honeill-visitor-country-detection') . '</p>';
+    echo '<p>' . esc_html__('Read the visitor\'s country (ISO 3166-1 alpha-2, e.g. GB), continent and EU membership anywhere in your theme or plugin. If your site uses a page cache, run this where the page isn\'t cached (or use the REST endpoint from JavaScript), otherwise every visitor sees the first visitor\'s result.', 'honeill-visitor-country-detection') . '</p>';
+    echo '<p>' . esc_html__('From the command line: wp honeill-country status, wp honeill-country update, wp honeill-country lookup 81.2.69.160.', 'honeill-visitor-country-detection') . '</p>';
     echo '<pre style="background:#fff;border:1px solid #dcdcde;padding:12px;max-width:640px;overflow:auto"><code>'
-        . esc_html("\$country = apply_filters( 'honeill_visitor_country_detection_country_code', '' );\n\nif ( \$country === 'GB' ) {\n    // visitor is in the United Kingdom\n}")
+        . esc_html("\$country   = apply_filters( 'honeill_visitor_country_detection_country_code', '' );   // e.g. 'GB'\n\$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // e.g. 'EU'\n\$in_eu     = apply_filters( 'honeill_visitor_country_detection_in_eu', false );        // true or false\n\nif ( \$country === 'GB' ) {\n    // visitor is in the United Kingdom\n}")
         . '</code></pre>';
 
     echo '<p>' . esc_html__('Or fetch the caller\'s country over the REST API (handy for front-end JavaScript):', 'honeill-visitor-country-detection') . '</p>';
     echo '<pre style="background:#fff;border:1px solid #dcdcde;padding:12px;max-width:640px;overflow:auto"><code>'
-        . esc_html('GET ' . rest_url('honeill-visitor-country-detection/v1/country') . "\n\u{2192} { \"country\": \"GB\" }")
+        . esc_html('GET ' . rest_url('honeill-visitor-country-detection/v1/country') . "\n\u{2192} { \"country\": \"GB\", \"continent\": \"EU\", \"in_eu\": false }")
         . '</code></pre>';
 
     echo '<h2>' . esc_html__('Usage statistics', 'honeill-visitor-country-detection') . '</h2>';
@@ -898,5 +1240,5 @@ function honeill_visitor_country_detection_settings_page() {
 
 /** One status row. $value is escaped here unless $raw (caller already escaped HTML in it). */
 function honeill_visitor_country_detection_status_row($label, $value, $raw = false) {
-    echo '<tr><td style="width:200px"><strong>' . esc_html($label) . '</strong></td><td>' . ($raw ? wp_kses_post($value) : esc_html($value)) . '</td></tr>';
+    echo '<tr><th scope="row" style="width:200px">' . esc_html($label) . '</th><td>' . ($raw ? wp_kses_post($value) : esc_html($value)) . '</td></tr>';
 }

@@ -4,11 +4,11 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Visitor country from their IP via MaxMind GeoLite2 (or Cloudflare's header when available), exposed through a filter and a REST endpoint.
+Visitor country, continent and EU membership from their IP via MaxMind GeoLite2 (or Cloudflare's header), through filters and a REST endpoint.
 
 == Description ==
 
@@ -20,6 +20,8 @@ The GeoLite2 database is **not** bundled — MaxMind's licence does not allow re
 * stores it in `wp-content/uploads` (so it survives plugin updates),
 * and refreshes it automatically every week via WP-Cron, checking every download before it replaces the current database.
 
+MaxMind's licence requires an outdated database to be deleted within 30 days of a newer one being released, and every copy to be deleted when your licence ends. So if updates keep failing, the plugin warns you after 14 days and deletes the database after 30; removing your licence key deletes it straight away.
+
 You never download or upload a database by hand.
 
 If your site is behind Cloudflare, the plugin uses Cloudflare's own country header for visitors who come through it — exact, and no lookup needed — and only falls back to the database otherwise.
@@ -30,7 +32,18 @@ If your site is behind Cloudflare, the plugin uses Cloudflare's own country head
 
 Returns a two-letter country code, or an empty string when it can't be determined (local IP, missing database, etc.) — your code decides the fallback. Results are cached per IP, so it's cheap to call on every request.
 
-Prefer REST? `GET /wp-json/honeill-visitor-country-detection/v1/country` returns `{ "country": "GB" }` for the caller.
+The continent and EU membership are available the same way:
+
+`$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // e.g. 'EU'`
+`$in_eu = apply_filters( 'honeill_visitor_country_detection_in_eu', false );`
+
+Prefer REST? `GET /wp-json/honeill-visitor-country-detection/v1/country` returns `{ "country": "GB", "continent": "EU", "in_eu": false }` for the caller.
+
+The settings screen shows the country it detects for you and has a box for looking up any IP address. Site Health warns if the database is missing or out of date, and WP-CLI has `wp honeill-country status`, `update` and `lookup <ip>`.
+
+= Privacy =
+
+Visitors' IP addresses are personal data. The plugin looks them up on your own server and never stores them or sends them to MaxMind or anyone else. On sites with a persistent object cache, the result is cached for up to 10 minutes under a scrambled key that doesn't reveal the address. The plugin adds suggested text to **Settings → Privacy → Policy Guide**.
 
 This product includes GeoLite2 Data created by MaxMind, available from https://www.maxmind.com. This plugin is an independent project and is not affiliated with, endorsed, or sponsored by MaxMind, Inc. GeoIP and GeoLite2 are trademarks of MaxMind, Inc.
 
@@ -90,11 +103,30 @@ Yes. The plugin reads the connection's real address and only trusts `X-Forwarded
 
 Not by sending headers. `X-Forwarded-For` entries a visitor adds themselves are ignored, and Cloudflare's country header is only believed when the request really came from Cloudflare. A visitor can still change their apparent country with a VPN, as with any IP-based lookup — so use the country for content, never for access control.
 
+= Why was my database deleted? =
+
+MaxMind's GeoLite licence doesn't allow an outdated database to be kept for more than 30 days after a newer one is released, or any copy to be kept once you stop using your licence key. The plugin follows that: it deletes a database that hasn't been updated for 30 days (warning you from day 14, on the settings screen and in Site Health), and deletes it when you remove your key. Fix whatever is stopping the updates (the settings screen shows the last error) and click "Update database now".
+
+= Does it work with page caching? =
+
+The filters run in PHP, so if a page cache serves the same HTML to everyone, every visitor sees whichever country was detected when the page was cached. Use the result where the page isn't cached, or fetch the REST endpoint from JavaScript (its responses are never cached).
+
 = Downloads fail. Why? =
 
 Most often an incorrect account ID or licence key (MaxMind returns 401/403), or the PHP `zlib` extension is missing (needed to unpack the download). The settings screen's status table shows both, along with the reason for the last failed update — including automatic weekly ones. A failed download never replaces a working database.
 
 == Changelog ==
+
+= 1.5.0 =
+* New: continent and EU membership, through the `honeill_visitor_country_detection_continent_code` and `honeill_visitor_country_detection_in_eu` filters and in the REST response.
+* New: the settings screen shows the IP address and country the plugin detects for you, and has a box for looking up any IP address.
+* New: Site Health check for the country database (missing, out of date, or missing PHP zlib or the reader library).
+* New: WP-CLI commands: `wp honeill-country status`, `wp honeill-country update` and `wp honeill-country lookup <ip>`.
+* Licence: MaxMind's GeoLite licence requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin now warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the licence key is removed.
+* Privacy: suggested privacy policy text explains how visitors' IP addresses are used. Cached results are now stored under a salted hash of the IP address instead of a plain MD5, which could be reversed.
+* Security: the bundled MaxMind reader library is updated from 1.13.1 to 1.15.0, which rejects malformed databases more strictly.
+* Accessibility: the settings screen's status tables have proper row headers, and its buttons are no longer inside a paragraph (invalid HTML).
+* Changed: the usage statistics question only appears on the plugin's own page, and can be dismissed.
 
 = 1.4.1 =
 * Tested with WordPress 7.2.
@@ -145,6 +177,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.5.0 =
+Adds continent and EU membership, a test lookup, Site Health and WP-CLI, follows MaxMind's 30-day licence rule, and updates the MaxMind reader library.
 
 = 1.4.1 =
 WordPress 7.2 compatibility and a new address for the optional usage statistics.

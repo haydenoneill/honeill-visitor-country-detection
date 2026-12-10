@@ -54,6 +54,8 @@ function honeill_visitor_country_detection_uninstall_site()
 
     wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_send');
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_licence_check');
+    delete_metadata('user', 0, 'honeill_visitor_country_detection_telemetry_later', '', true);
 }
 
 if (is_multisite()) {

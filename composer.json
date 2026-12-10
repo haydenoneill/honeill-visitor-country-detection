@@ -1,5 +1,5 @@
 {
     "require": {
-        "maxmind-db/reader": "^1.13"
+        "maxmind-db/reader": "^1.15"
     }
 }

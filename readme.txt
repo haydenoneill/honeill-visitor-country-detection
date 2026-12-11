@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -51,8 +51,8 @@ This product includes GeoLite2 Data created by MaxMind, available from https://w
 
 This plugin connects to MaxMind to download the GeoLite2 country database, which it needs to resolve countries. The database is not shipped with the plugin because MaxMind's licence prohibits redistribution.
 
-* **Service:** MaxMind GeoLite2 database download (`https://download.maxmind.com/geoip/databases/GeoLite2-Country/download`). MaxMind redirects the download to its own file storage, which is fetched without your credentials. If no account ID is set, MaxMind's older endpoint (`https://download.maxmind.com/app/geoip_download`) is used instead.
-* **When it connects:** when you save your licence key, when you click "Update database now", and automatically once per week.
+* **Service:** MaxMind GeoLite2 database download (`https://download.maxmind.com/geoip/databases/GeoLite2-Country/download`, or `GeoLite2-City` when a developer or add-on chooses the City database). MaxMind redirects the download to its own file storage, which is fetched without your credentials. If no account ID is set, MaxMind's older endpoint (`https://download.maxmind.com/app/geoip_download`) is used instead.
+* **When it connects:** when you save your licence key, when you click "Update database now", when the database edition changes, and automatically once per week.
 * **What is sent:** your MaxMind account ID and licence key (as HTTP Basic authentication, or as a request parameter on the older endpoint) and, by nature of any outbound HTTPS request, your server's IP address. No website visitor data is ever sent to MaxMind or anywhere else — every lookup happens on your own server.
 
 By using this plugin you agree to MaxMind's GeoLite2 End User License Agreement and Privacy Policy:
@@ -93,7 +93,11 @@ In a folder inside `wp-content/uploads/` named `honeill-visitor-country-detectio
 
 = Can it detect city or region, not just country? =
 
-It ships with the lighter GeoLite2-Country database. City is a small change (the edition id and filename) but needs more disk space and exposes additional fields.
+It uses the lighter GeoLite2-Country database by default. Developers can switch to GeoLite2-City with the `honeill_visitor_country_detection_edition` filter (return `'GeoLite2-City'`). The plugin then downloads the City database instead, checking first that there is enough disk space; country, continent and EU detection keep working exactly as before, and city-level fields can be read from `honeill_visitor_country_detection_reader()`. The current database keeps working until the new one has downloaded, and the old one is deleted afterwards.
+
+= Where can I see what went wrong? =
+
+Settings → Honeill Visitor Country Detection → Logs. By default it records errors and warnings (failed downloads, the licence rule, a database that couldn't be opened). You can record everything for 24 hours while diagnosing a problem, then it switches itself back. Licence keys and IP addresses are never recorded. "Copy to clipboard" gives you a plain-text version to send with a support request, and `wp honeill-country log` shows the same entries from the command line.
 
 = My site is behind Cloudflare / a load balancer. Will it still work? =
 
@@ -116,6 +120,13 @@ The filters run in PHP, so if a page cache serves the same HTML to everyone, eve
 Most often an incorrect account ID or licence key (MaxMind returns 401/403), or the PHP `zlib` extension is missing (needed to unpack the download). The settings screen's status table shows both, along with the reason for the last failed update — including automatic weekly ones. A failed download never replaces a working database.
 
 == Changelog ==
+
+= 1.6.0 =
+* New: a log of what the plugin does, under Settings → Honeill Visitor Country Detection → Logs. Choose what to record (errors only, errors and warnings (the default), activity too, or everything for 24 hours), filter entries, copy them for support or clear them. Entries are kept for 30 days and never include licence keys or IP addresses. Also `wp honeill-country log` and `wp honeill-country log clear`.
+* New: Site Health mentions errors logged in the last 24 hours.
+* New: the `honeill_visitor_country_detection_edition` filter lets developers and add-ons use MaxMind's GeoLite2-City database instead of GeoLite2-Country. Country, continent and EU results are unchanged, the current database keeps working until the new one is ready, and the old one is then deleted.
+* Improved: databases are downloaded and unpacked straight to disk instead of in memory, so large databases work on hosts with low memory limits. The plugin checks there is enough disk space first.
+* Developers: the functions other code can rely on are listed in the README and checked by automated tests on every change.
 
 = 1.5.1 =
 * Security: the bundled MaxMind reader library is updated from 1.13.1 to 1.15.0, which rejects malformed databases more strictly. (The 1.5.0 changelog listed this update, but 1.5.0 still shipped 1.13.1.)
@@ -180,6 +191,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+Adds a log with adjustable detail, Site Health error reporting, lower memory use when updating the database, and support for MaxMind's City database for developers and add-ons.
 
 = 1.5.1 =
 Updates the bundled MaxMind reader library to 1.15.0.

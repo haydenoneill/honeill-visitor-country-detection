@@ -62,6 +62,8 @@ function honeill_visitor_country_detection_uninstall_site()
     wp_clear_scheduled_hook('honeill_visitor_country_detection_licence_check');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_switch');
     delete_metadata('user', 0, 'honeill_visitor_country_detection_telemetry_later', '', true);
+    delete_option('honeill_visitor_country_detection_telemetry_counts');
+    delete_option('honeill_visitor_country_detection_lookups');
     // The shared "don't ask" choice belongs to every Honeill plugin: only the last one removes it.
     if (count((array) glob(WP_PLUGIN_DIR . '/honeill-*', GLOB_ONLYDIR)) <= 1) {
         delete_option('honeill_plugins_telemetry_declined');

@@ -14,6 +14,7 @@ $GLOBALS['options'] = array();
 $GLOBALS['filters'] = array();
 function add_action(...$a) {}
 function add_filter($hook, $cb) { $GLOBALS['filters'][$hook][] = $cb; }
+function plugin_basename($f) { return basename(dirname($f)) . '/' . basename($f); }
 function apply_filters($hook, $value, ...$args) { foreach ($GLOBALS['filters'][$hook] ?? array() as $cb) { $value = $cb($value, ...$args); } return $value; }
 function remove_all_filters($hook) { unset($GLOBALS['filters'][$hook]); }
 function register_activation_hook(...$a) {}

@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -121,6 +121,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 
 == Changelog ==
 
+= 1.6.2 =
+* New: a Settings link on the Plugins screen.
+
 = 1.6.1 =
 * Fixed: while no database was installed yet (for example in the minutes after saving a licence key), visitors' "unknown" result was cached for up to 10 minutes, so detection seemed not to work straight away. Only real lookups are cached now.
 * Improved: when MaxMind rejects a key, the message explains that a newly created key can take a few minutes to start working.
@@ -196,6 +199,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.6.2 =
+Adds a Settings link on the Plugins screen.
 
 = 1.6.1 =
 Detection now works immediately after the database is first installed, instead of up to 10 minutes later.

@@ -21,6 +21,7 @@ function register_deactivation_hook(...$a) {}
 function plugin_dir_path($f) { return __DIR__ . '/missing/'; }
 function __($s) { return $s; }
 function _n($a, $b, $n) { return $n === 1 ? $a : $b; }
+function esc_sql($s) { return $s; }
 function sanitize_key($s) { return preg_replace('/[^a-z0-9_\-]/', '', strtolower((string) $s)); }
 function wp_json_encode($v, $f = 0) { return json_encode($v, $f); }
 function update_option($k, $v) { $GLOBALS['options'][$k] = $v; return true; }

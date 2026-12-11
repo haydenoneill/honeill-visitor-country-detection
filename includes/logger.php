@@ -2,8 +2,9 @@
 /**
  * Activity and error log for Honeill Visitor Country Detection.
  *
- * Shared across the Honeill plugins: each copy differs only in the class name and the constants
- * below. Entries go to the plugin's own database table, never to a file (files under uploads can
+ * Shared across the Honeill plugins: each copy differs only in the class name, the constants
+ * below, the text domain and the two filter names in prune() (written out in full so WordPress's
+ * Plugin Check can see they carry the plugin's prefix). Entries go to the plugin's own database table, never to a file (files under uploads can
  * be publicly readable on misconfigured servers), and are pruned daily. Secrets, credentials and
  * IP addresses are redacted before anything is written.
  */
@@ -183,7 +184,7 @@ final class Honeill_Visitor_Country_Detection_Logger
     public static function entries(int $max_level = self::DEBUG, int $limit = 200): array
     {
         global $wpdb;
-        $table = self::table();
+        $table = esc_sql(self::table());
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the plugin's own table; the table name can't be a placeholder before WordPress 6.2
         $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$table} WHERE level <= %d ORDER BY id DESC LIMIT %d", $max_level, $limit));
         return is_array($rows) ? $rows : array();
@@ -192,7 +193,7 @@ final class Honeill_Visitor_Country_Detection_Logger
     public static function count_since(int $max_level, int $since): int
     {
         global $wpdb;
-        $table = self::table();
+        $table = esc_sql(self::table());
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the plugin's own table
         return (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$table} WHERE level <= %d AND logged_at >= %s", $max_level, gmdate('Y-m-d H:i:s', $since)));
     }
@@ -204,9 +205,9 @@ final class Honeill_Visitor_Country_Detection_Logger
             return;
         }
         global $wpdb;
-        $table = self::table();
-        $days = max(1, (int) apply_filters(self::PREFIX . '_log_days', 30));
-        $max = max(10, (int) apply_filters(self::PREFIX . '_log_max_rows', 1000));
+        $table = esc_sql(self::table());
+        $days = max(1, (int) apply_filters('honeill_visitor_country_detection_log_days', 30));
+        $max = max(10, (int) apply_filters('honeill_visitor_country_detection_log_max_rows', 1000));
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the plugin's own table
         $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE logged_at < %s", gmdate('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS)));
         $cutoff = (int) $wpdb->get_var($wpdb->prepare("SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", $max));
@@ -219,7 +220,7 @@ final class Honeill_Visitor_Country_Detection_Logger
     public static function clear(): void
     {
         global $wpdb;
-        $table = self::table();
+        $table = esc_sql(self::table());
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- emptying the plugin's own table
         $wpdb->query("TRUNCATE TABLE {$table}");
     }

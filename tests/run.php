@@ -51,9 +51,12 @@ function wp_cache_get() { return false; }
 function wp_cache_set() { $GLOBALS['cache_sets'] = ($GLOBALS['cache_sets'] ?? 0) + 1; return true; }
 function wp_hash($s) { return hash('sha256', 'salt' . $s); }
 
+function wp_rand($min, $max) { return $GLOBALS['rand'] ?? 1; }
+
 final class Honeill_Visitor_Country_Detection_Telemetry
 {
     public static function boot(...$a) {}
+    public static function shares_counts() { return $GLOBALS['shares_counts'] ?? false; }
 }
 
 $source = file_get_contents(__DIR__ . '/../honeill-visitor-country-detection.php');
@@ -222,6 +225,31 @@ check('default tabs', array_keys(honeill_visitor_country_detection_settings_tabs
 add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; $tabs['logs'] = 'Hijack'; $tabs['Bad Slug!'] = 'X'; return $tabs; });
 check('an add-on tab sits between Settings and Logs; built-ins can\'t be replaced', honeill_visitor_country_detection_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Logs'));
 remove_all_filters('honeill_visitor_country_detection_settings_tabs');
+
+// --- Feature counts (only with the separate yes; sampled). -------------------------------------
+unset($GLOBALS['options']['honeill_visitor_country_detection_lookups']);
+$GLOBALS['shares_counts'] = false;
+honeill_visitor_country_detection_count_lookup();
+check('nothing is counted unless the site shares feature counts', get_option('honeill_visitor_country_detection_lookups', 'none'), 'none');
+$GLOBALS['shares_counts'] = true;
+$GLOBALS['rand'] = 7;
+honeill_visitor_country_detection_count_lookup();
+check('unsampled lookups write nothing', get_option('honeill_visitor_country_detection_lookups', 'none'), 'none');
+$GLOBALS['rand'] = 1;
+honeill_visitor_country_detection_count_lookup();
+honeill_visitor_country_detection_count_lookup();
+check('a sampled lookup adds 20 to today', get_option('honeill_visitor_country_detection_lookups'), array(gmdate('Ymd') => 40));
+$old = array();
+for ($d = 12; $d >= 1; $d--) {
+    $old[gmdate('Ymd', time() - $d * DAY_IN_SECONDS)] = 100;
+}
+$GLOBALS['options']['honeill_visitor_country_detection_lookups'] = $old;
+honeill_visitor_country_detection_count_lookup();
+check('only the last 8 days are kept', count(get_option('honeill_visitor_country_detection_lookups')), 8);
+$m = honeill_visitor_country_detection_telemetry_metrics(array());
+check('the weekly figure covers the last 7 days only', $m['lookups_7d'], 6 * 100 + 20);
+check('metrics name only the agreed keys', array_keys($m), array('edition', 'source', 'lookups_7d', 'database_age_days'));
+unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

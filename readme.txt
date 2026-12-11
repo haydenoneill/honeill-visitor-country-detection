@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.3
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -66,6 +66,7 @@ Optional usage statistics:
 * **Only if you opt in.** Honeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
 * **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased.
 * **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server software, the active theme's name and the PHP memory limit. No personal data or content is sent.
+* **Feature counts, only with a separate yes:** which database is installed (Country or City) and how old it is, and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
 * **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
 
 == Installation ==
@@ -120,6 +121,10 @@ The filters run in PHP, so if a page cache serves the same HTML to everyone, eve
 Most often an incorrect account ID or licence key (MaxMind returns 401/403), or the PHP `zlib` extension is missing (needed to unpack the download). The settings screen's status table shows both, along with the reason for the last failed update — including automatic weekly ones. A failed download never replaces a working database.
 
 == Changelog ==
+
+= 1.7.0 =
+* New: optional feature counts in usage statistics, with their own separate yes. Sites that already share usage statistics are asked once whether to add them; nothing extra is sent unless they agree. See "External services" for exactly what is counted.
+* Changed: turning usage statistics on from the settings screen now turns on the basic statistics only; feature counts have their own button.
 
 = 1.6.3 =
 * Improved: tidier settings screens — code examples scroll instead of being cut off, buttons and fields line up, consistent spacing.
@@ -203,6 +208,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Adds optional feature counts to usage statistics, with their own separate consent.
 
 = 1.6.3 =
 Tidier settings screen; one "No thanks" now covers every Honeill plugin.

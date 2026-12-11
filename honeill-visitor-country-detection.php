@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.6.3
+ * Version: 1.7.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,7 +30,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 unset($honeill_visitor_country_detection_autoload);
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.6.3', array('settings_page_honeill-visitor-country-detection'));
+Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.7.0', array('settings_page_honeill-visitor-country-detection'), __('which database is installed and how old it is, and roughly how many visitors were located in the past week (a sampled count, never who or where)', 'honeill-visitor-country-detection'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_Visitor_Country_Detection_Logger::boot('honeill_visitor_country_detection_secrets');
 
@@ -358,6 +358,7 @@ function honeill_visitor_country_detection_visitor() {
             $visitor = $cached;
         } else {
             $visitor = honeill_visitor_country_detection_lookup($ip);
+            honeill_visitor_country_detection_count_lookup();
             if (honeill_visitor_country_detection_reader()) { // never cache "unknown" just because no database is installed yet
                 wp_cache_set($cache_key, $visitor, 'honeill_visitor_country_detection', 10 * MINUTE_IN_SECONDS);
             }
@@ -375,6 +376,48 @@ function honeill_visitor_country_detection_visitor() {
     }
 
     return $visitor;
+}
+
+/**
+ * Roughly how many visitors are located, for the optional feature counts. Sampled: one real lookup
+ * in 20 adds 20, so a busy site writes about 20 times less often, and nothing at all is written
+ * unless the site agreed to share feature counts. Daily totals, last 8 days only; no IPs or places.
+ */
+function honeill_visitor_country_detection_count_lookup() {
+    if (wp_rand(1, 20) !== 1 || !Honeill_Visitor_Country_Detection_Telemetry::shares_counts()) {
+        return;
+    }
+    $days = get_option('honeill_visitor_country_detection_lookups', array());
+    $days = is_array($days) ? $days : array();
+    $today = gmdate('Ymd');
+    $days[$today] = (int) ($days[$today] ?? 0) + 20;
+    ksort($days);
+    update_option('honeill_visitor_country_detection_lookups', array_slice($days, -8, null, true), false);
+}
+
+add_filter('honeill_visitor_country_detection_telemetry_metrics', 'honeill_visitor_country_detection_telemetry_metrics');
+/**
+ * The feature counts sent with usage statistics, only when the site agreed to share them.
+ *
+ * @param array<string,mixed> $metrics
+ * @return array<string,mixed>
+ */
+function honeill_visitor_country_detection_telemetry_metrics($metrics) {
+    $installed = honeill_visitor_country_detection_installed_edition();
+    $updated = (int) get_option('honeill_visitor_country_detection_last_updated', 0);
+    $since = gmdate('Ymd', time() - 7 * DAY_IN_SECONDS);
+    $located = 0;
+    foreach ((array) get_option('honeill_visitor_country_detection_lookups', array()) as $day => $count) {
+        if ((string) $day > $since) {
+            $located += (int) $count;
+        }
+    }
+    return array_merge((array) $metrics, array(
+        'edition' => $installed === 'GeoLite2-City' ? 'city' : 'country',
+        'source' => honeill_visitor_country_detection_reader() ? 'maxmind' : 'none',
+        'lookups_7d' => $located,
+        'database_age_days' => $updated ? (int) floor((time() - $updated) / DAY_IN_SECONDS) : 0,
+    ));
 }
 
 /**
@@ -1131,10 +1174,10 @@ function honeill_visitor_country_detection_admin_assets($hook) {
     if ($hook !== 'settings_page_honeill-visitor-country-detection') {
         return;
     }
-    wp_register_style('honeill-visitor-country-detection', false, array(), '1.6.3');
+    wp_register_style('honeill-visitor-country-detection', false, array(), '1.7.0');
     wp_enqueue_style('honeill-visitor-country-detection');
     wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions,.honeill-vcd-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 16px}.honeill-vcd-actions form,.honeill-vcd-inline form{display:inline;margin:0}.honeill-vcd-actions .submit,.honeill-vcd-inline .submit{margin:0;padding:0}.honeill-vcd-code{background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:12px 16px;margin:8px 0 20px;max-width:960px;overflow-x:auto;line-height:1.6}.honeill-vcd-code code{display:block;background:none;padding:0;margin:0;font-size:13px;white-space:pre}.honeill-vcd-commands code{margin-right:4px}.honeill-vcd-section{margin-top:28px}');
-    wp_register_script('honeill-visitor-country-detection', '', array(), '1.6.3', true);
+    wp_register_script('honeill-visitor-country-detection', '', array(), '1.7.0', true);
     wp_enqueue_script('honeill-visitor-country-detection');
     wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});"
         . "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}var t=document.getElementById(b.getAttribute('data-copy'));var s=b.parentNode.querySelector('.honeill-vcd-copied');var done=function(){if(s){s.textContent=" . wp_json_encode(__('Copied.', 'honeill-visitor-country-detection')) . ";}};if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done);}else{t.select();document.execCommand('copy');done();}});");
@@ -1521,7 +1564,7 @@ function honeill_visitor_country_detection_logs_tab() {
 
     echo '<h2>' . esc_html__('Copy for support', 'honeill-visitor-country-detection') . '</h2>';
     echo '<p><label for="honeill-vcd-log-export">' . esc_html__('The log as plain text, with secrets already removed.', 'honeill-visitor-country-detection') . '</label></p>';
-    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.6.3, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
+    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.7.0, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
     echo '<div class="honeill-vcd-actions"><button type="button" class="button" data-copy="honeill-vcd-log-export">' . esc_html__('Copy to clipboard', 'honeill-visitor-country-detection') . '</button><span role="status" class="honeill-vcd-copied"></span>';
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every log entry?', 'honeill-visitor-country-detection') . '">';
     wp_nonce_field('honeill_visitor_country_detection_log', '_honeill_visitor_country_detection_clear_nonce');

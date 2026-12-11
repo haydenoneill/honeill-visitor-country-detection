@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.6.0
+ * Version: 1.6.1
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,7 +30,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 unset($honeill_visitor_country_detection_autoload);
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.6.0', array('settings_page_honeill-visitor-country-detection'));
+Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.6.1', array('settings_page_honeill-visitor-country-detection'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_Visitor_Country_Detection_Logger::boot('honeill_visitor_country_detection_secrets');
 
@@ -358,7 +358,9 @@ function honeill_visitor_country_detection_visitor() {
             $visitor = $cached;
         } else {
             $visitor = honeill_visitor_country_detection_lookup($ip);
-            wp_cache_set($cache_key, $visitor, 'honeill_visitor_country_detection', 10 * MINUTE_IN_SECONDS);
+            if (honeill_visitor_country_detection_reader()) { // never cache "unknown" just because no database is installed yet
+                wp_cache_set($cache_key, $visitor, 'honeill_visitor_country_detection', 10 * MINUTE_IN_SECONDS);
+            }
             Honeill_Visitor_Country_Detection_Logger::debug('lookup', 'Visitor looked up in the database.', array('ip' => $ip) + $visitor);
         }
     }
@@ -696,7 +698,7 @@ function honeill_visitor_country_detection_fetch_archive($key, $account_id, $edi
     }
 
     if ($code === 401 || $code === 403) {
-        return new WP_Error('honeill_visitor_country_detection_auth', __('MaxMind rejected the licence key or account ID (HTTP 401/403).', 'honeill-visitor-country-detection'));
+        return new WP_Error('honeill_visitor_country_detection_auth', __('MaxMind rejected the licence key or account ID (HTTP 401/403). A key you\'ve only just created can take a few minutes to start working, so wait five minutes and try again; otherwise check both values.', 'honeill-visitor-country-detection'));
     }
     if ($code !== 200) {
         /* translators: %d: HTTP status code */
@@ -1123,10 +1125,10 @@ function honeill_visitor_country_detection_admin_assets($hook) {
     if ($hook !== 'settings_page_honeill-visitor-country-detection') {
         return;
     }
-    wp_register_style('honeill-visitor-country-detection', false, array(), '1.6.0');
+    wp_register_style('honeill-visitor-country-detection', false, array(), '1.6.1');
     wp_enqueue_style('honeill-visitor-country-detection');
     wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 16px}.honeill-vcd-actions form{display:inline}');
-    wp_register_script('honeill-visitor-country-detection', '', array(), '1.6.0', true);
+    wp_register_script('honeill-visitor-country-detection', '', array(), '1.6.1', true);
     wp_enqueue_script('honeill-visitor-country-detection');
     wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});"
         . "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}var t=document.getElementById(b.getAttribute('data-copy'));var s=b.parentNode.querySelector('.honeill-vcd-copied');var done=function(){if(s){s.textContent=" . wp_json_encode(__('Copied.', 'honeill-visitor-country-detection')) . ";}};if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done);}else{t.select();document.execCommand('copy');done();}});");
@@ -1207,7 +1209,7 @@ function honeill_visitor_country_detection_handle_log() {
     if (!current_user_can('manage_options')) {
         wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
     }
-    check_admin_referer('honeill_visitor_country_detection_log');
+    check_admin_referer('honeill_visitor_country_detection_log', isset($_POST['_honeill_visitor_country_detection_clear_nonce']) ? '_honeill_visitor_country_detection_clear_nonce' : '_honeill_visitor_country_detection_level_nonce');
 
     // phpcs:disable WordPress.Security.NonceVerification.Missing -- verified by check_admin_referer() above
     if (isset($_POST['clear'])) {
@@ -1255,14 +1257,18 @@ function honeill_visitor_country_detection_settings_page() {
         delete_transient('honeill_visitor_country_detection_notice_' . get_current_user_id());
     }
 
-    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab switch
-    $tab = isset($_GET['tab']) && $_GET['tab'] === 'logs' ? 'logs' : 'settings';
+    $tabs = honeill_visitor_country_detection_settings_tabs();
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- read-only tab switch, checked against the known tabs
+    $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'settings';
+    if (!isset($tabs[$tab])) {
+        $tab = 'settings';
+    }
 
     echo '<div class="wrap">';
     echo '<h1>' . esc_html__('Honeill Visitor Country Detection', 'honeill-visitor-country-detection') . '</h1>';
     echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('Secondary menu', 'honeill-visitor-country-detection') . '">';
-    foreach (array('settings' => __('Settings', 'honeill-visitor-country-detection'), 'logs' => __('Logs', 'honeill-visitor-country-detection')) as $slug => $label) {
-        $url = $slug === 'settings' ? honeill_visitor_country_detection_settings_url() : add_query_arg('tab', 'logs', honeill_visitor_country_detection_settings_url());
+    foreach ($tabs as $slug => $label) {
+        $url = $slug === 'settings' ? honeill_visitor_country_detection_settings_url() : add_query_arg('tab', $slug, honeill_visitor_country_detection_settings_url());
         $current = $tab === $slug;
         echo '<a href="' . esc_url($url) . '" class="nav-tab' . ($current ? ' nav-tab-active' : '') . '"' . ($current ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
     }
@@ -1278,6 +1284,14 @@ function honeill_visitor_country_detection_settings_page() {
 
     if ($tab === 'logs') {
         honeill_visitor_country_detection_logs_tab();
+        /** Add-ons show their own log section below this plugin's. */
+        do_action('honeill_visitor_country_detection_logs_tab_after');
+        echo '</div>';
+        return;
+    }
+    if ($tab !== 'settings') {
+        /** An add-on's tab (see honeill_visitor_country_detection_settings_tabs()). */
+        do_action('honeill_visitor_country_detection_settings_tab_' . $tab);
         echo '</div>';
         return;
     }
@@ -1450,7 +1464,7 @@ function honeill_visitor_country_detection_logs_tab() {
     $show = isset($_GET['level']) ? max(1, min(4, absint($_GET['level']))) : 4;
 
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    wp_nonce_field('honeill_visitor_country_detection_log');
+    wp_nonce_field('honeill_visitor_country_detection_log', '_honeill_visitor_country_detection_level_nonce');
     echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_log">';
     echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-vcd-log-level">' . esc_html__('What to record', 'honeill-visitor-country-detection') . '</label></th><td>';
     echo '<select id="honeill-vcd-log-level" name="level">';
@@ -1465,7 +1479,7 @@ function honeill_visitor_country_detection_logs_tab() {
         echo '<p class="description">' . esc_html__('Entries are kept for 30 days (at most 1,000). Licence keys and IP addresses are never recorded.', 'honeill-visitor-country-detection') . '</p>';
     }
     echo '</td></tr></table>';
-    submit_button(__('Save', 'honeill-visitor-country-detection'), 'primary', 'submit', false);
+    submit_button(__('Save', 'honeill-visitor-country-detection'), 'primary', 'submit', false, array('id' => 'honeill-vcd-log-save'));
     echo '</form>';
 
     echo '<h2>' . esc_html__('Recent entries', 'honeill-visitor-country-detection') . '</h2>';
@@ -1499,13 +1513,34 @@ function honeill_visitor_country_detection_logs_tab() {
 
     echo '<h2>' . esc_html__('Copy for support', 'honeill-visitor-country-detection') . '</h2>';
     echo '<p><label for="honeill-vcd-log-export">' . esc_html__('The log as plain text, with secrets already removed.', 'honeill-visitor-country-detection') . '</label></p>';
-    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.6.0, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
+    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.6.1, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
     echo '<div class="honeill-vcd-actions"><button type="button" class="button" data-copy="honeill-vcd-log-export">' . esc_html__('Copy to clipboard', 'honeill-visitor-country-detection') . '</button><span role="status" class="honeill-vcd-copied"></span>';
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every log entry?', 'honeill-visitor-country-detection') . '">';
-    wp_nonce_field('honeill_visitor_country_detection_log');
+    wp_nonce_field('honeill_visitor_country_detection_log', '_honeill_visitor_country_detection_clear_nonce');
     echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_log"><input type="hidden" name="clear" value="1">';
-    submit_button(__('Clear log', 'honeill-visitor-country-detection'), 'delete', 'submit', false);
+    submit_button(__('Clear log', 'honeill-visitor-country-detection'), 'delete', 'submit', false, array('id' => 'honeill-vcd-log-clear'));
     echo '</form></div>';
+}
+
+/**
+ * Tabs on the settings screen, slug => label. Add-ons add theirs with the
+ * `honeill_visitor_country_detection_settings_tabs` filter and render it on the
+ * `honeill_visitor_country_detection_settings_tab_{slug}` action, so everything to do with visitor
+ * location stays on one screen. Settings is always first and Logs always last.
+ *
+ * @return array<string,string>
+ */
+function honeill_visitor_country_detection_settings_tabs() {
+    $extra = (array) apply_filters('honeill_visitor_country_detection_settings_tabs', array());
+    $tabs = array('settings' => __('Settings', 'honeill-visitor-country-detection'));
+    foreach ($extra as $slug => $label) {
+        $slug = sanitize_key((string) $slug);
+        if ($slug !== '' && !in_array($slug, array('settings', 'logs'), true) && is_string($label)) {
+            $tabs[$slug] = $label;
+        }
+    }
+    $tabs['logs'] = __('Logs', 'honeill-visitor-country-detection');
+    return $tabs;
 }
 
 /** One status row. $value is escaped here unless $raw (caller already escaped HTML in it). */

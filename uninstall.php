@@ -1,7 +1,7 @@
 <?php
 /**
- * Runs when the plugin is deleted. Removes its options, its scheduled update and the downloaded
- * database — on every site of a multisite network.
+ * Runs when the plugin is deleted. Removes its options, its scheduled update, its log table and
+ * the downloaded database — on every site of a multisite network.
  * (Country lookups live in the object cache, admin notices are 1-minute transients — both expire on their own.)
  */
 
@@ -26,8 +26,8 @@ function honeill_visitor_country_detection_uninstall_site()
             continue;
         }
         $files = array_merge(
-            (array) glob($dir . '/GeoLite2-Country*.mmdb'),
-            (array) glob($dir . '/GeoLite2-Country*.tmp'),
+            (array) glob($dir . '/GeoLite2-*.mmdb'),
+            (array) glob($dir . '/GeoLite2-*.tmp'),
             array($dir . '/.htaccess', $dir . '/index.html')
         );
         foreach ($files as $file) {
@@ -48,13 +48,19 @@ function honeill_visitor_country_detection_uninstall_site()
         ));
     }
 
-    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id') as $option) {
+    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db') as $option) {
         delete_option('honeill_visitor_country_detection_' . $option);
     }
+    delete_transient('honeill_visitor_country_detection_switch_tried');
+    delete_transient('honeill_visitor_country_detection_reader_failed');
+
+    global $wpdb;
+    $wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . 'honeill_visitor_country_detection_log'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- dropping the plugin's own table on uninstall
 
     wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_send');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_licence_check');
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_switch');
     delete_metadata('user', 0, 'honeill_visitor_country_detection_telemetry_later', '', true);
 }
 

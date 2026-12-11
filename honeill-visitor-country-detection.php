@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.6.2
+ * Version: 1.6.3
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -30,7 +30,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 unset($honeill_visitor_country_detection_autoload);
 
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.6.2', array('settings_page_honeill-visitor-country-detection'));
+Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, '1.6.3', array('settings_page_honeill-visitor-country-detection'));
 require_once __DIR__ . '/includes/logger.php';
 Honeill_Visitor_Country_Detection_Logger::boot('honeill_visitor_country_detection_secrets');
 
@@ -1131,10 +1131,10 @@ function honeill_visitor_country_detection_admin_assets($hook) {
     if ($hook !== 'settings_page_honeill-visitor-country-detection') {
         return;
     }
-    wp_register_style('honeill-visitor-country-detection', false, array(), '1.6.2');
+    wp_register_style('honeill-visitor-country-detection', false, array(), '1.6.3');
     wp_enqueue_style('honeill-visitor-country-detection');
-    wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions{display:flex;flex-wrap:wrap;gap:8px;margin:-6px 0 16px}.honeill-vcd-actions form{display:inline}');
-    wp_register_script('honeill-visitor-country-detection', '', array(), '1.6.2', true);
+    wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions,.honeill-vcd-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 16px}.honeill-vcd-actions form,.honeill-vcd-inline form{display:inline;margin:0}.honeill-vcd-actions .submit,.honeill-vcd-inline .submit{margin:0;padding:0}.honeill-vcd-code{background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:12px 16px;margin:8px 0 20px;max-width:960px;overflow-x:auto;line-height:1.6}.honeill-vcd-code code{display:block;background:none;padding:0;margin:0;font-size:13px;white-space:pre}.honeill-vcd-commands code{margin-right:4px}.honeill-vcd-section{margin-top:28px}');
+    wp_register_script('honeill-visitor-country-detection', '', array(), '1.6.3', true);
     wp_enqueue_script('honeill-visitor-country-detection');
     wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});"
         . "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}var t=document.getElementById(b.getAttribute('data-copy'));var s=b.parentNode.querySelector('.honeill-vcd-copied');var done=function(){if(s){s.textContent=" . wp_json_encode(__('Copied.', 'honeill-visitor-country-detection')) . ";}};if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done);}else{t.select();document.execCommand('copy');done();}});");
@@ -1433,28 +1433,30 @@ function honeill_visitor_country_detection_settings_page() {
     honeill_visitor_country_detection_status_row(__('In the EU', 'honeill-visitor-country-detection'), $visitor['country'] === '' ? '—' : ($visitor['in_eu'] ? __('Yes', 'honeill-visitor-country-detection') : __('No', 'honeill-visitor-country-detection')));
     echo '</tbody></table>';
 
-    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:12px">';
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="honeill-vcd-inline">';
     wp_nonce_field('honeill_visitor_country_detection_lookup');
     echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_lookup">';
-    echo '<label for="honeill_visitor_country_detection_test_ip">' . esc_html__('Look up any IP address', 'honeill-visitor-country-detection') . '</label> ';
-    echo '<input id="honeill_visitor_country_detection_test_ip" name="ip" type="text" class="regular-text" inputmode="text" autocomplete="off" placeholder="81.2.69.160"> ';
+    echo '<label for="honeill_visitor_country_detection_test_ip">' . esc_html__('Look up any IP address', 'honeill-visitor-country-detection') . '</label>';
+    echo '<input id="honeill_visitor_country_detection_test_ip" name="ip" type="text" class="regular-text" inputmode="text" autocomplete="off" placeholder="81.2.69.160">';
     submit_button(__('Look up', 'honeill-visitor-country-detection'), 'secondary', 'submit', false);
     echo '</form>';
 
     // Developer usage.
-    echo '<h2>' . esc_html__('Use it in your code', 'honeill-visitor-country-detection') . '</h2>';
+    echo '<h2 class="honeill-vcd-section">' . esc_html__('Use it in your code', 'honeill-visitor-country-detection') . '</h2>';
     echo '<p>' . esc_html__('Read the visitor\'s country (ISO 3166-1 alpha-2, e.g. GB), continent and EU membership anywhere in your theme or plugin. If your site uses a page cache, run this where the page isn\'t cached (or use the REST endpoint from JavaScript), otherwise every visitor sees the first visitor\'s result.', 'honeill-visitor-country-detection') . '</p>';
-    echo '<p>' . esc_html__('From the command line: wp honeill-country status, wp honeill-country update, wp honeill-country lookup 81.2.69.160.', 'honeill-visitor-country-detection') . '</p>';
-    echo '<pre style="background:#fff;border:1px solid #dcdcde;padding:12px;max-width:640px;overflow:auto"><code>'
-        . esc_html("\$country   = apply_filters( 'honeill_visitor_country_detection_country_code', '' );   // e.g. 'GB'\n\$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // e.g. 'EU'\n\$in_eu     = apply_filters( 'honeill_visitor_country_detection_in_eu', false );        // true or false\n\nif ( \$country === 'GB' ) {\n    // visitor is in the United Kingdom\n}")
+    echo '<pre class="honeill-vcd-code"><code>'
+        . esc_html("// e.g. 'GB', 'EU' and true or false\n\$country = apply_filters( 'honeill_visitor_country_detection_country_code', '' );\n\$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' );\n\$in_eu = apply_filters( 'honeill_visitor_country_detection_in_eu', false );\n\nif ( \$country === 'GB' ) {\n    // visitor is in the United Kingdom\n}")
         . '</code></pre>';
 
     echo '<p>' . esc_html__('Or fetch the caller\'s country over the REST API (handy for front-end JavaScript):', 'honeill-visitor-country-detection') . '</p>';
-    echo '<pre style="background:#fff;border:1px solid #dcdcde;padding:12px;max-width:640px;overflow:auto"><code>'
+    echo '<pre class="honeill-vcd-code"><code>'
         . esc_html('GET ' . rest_url('honeill-visitor-country-detection/v1/country') . "\n\u{2192} { \"country\": \"GB\", \"continent\": \"EU\", \"in_eu\": false }")
         . '</code></pre>';
 
-    echo '<h2>' . esc_html__('Usage statistics', 'honeill-visitor-country-detection') . '</h2>';
+    echo '<p>' . esc_html__('Or from the command line (WP-CLI):', 'honeill-visitor-country-detection') . '</p>';
+    echo '<pre class="honeill-vcd-code"><code>' . esc_html("wp honeill-country status\nwp honeill-country update\nwp honeill-country lookup 81.2.69.160\nwp honeill-country log") . '</code></pre>';
+
+    echo '<h2 class="honeill-vcd-section">' . esc_html__('Usage statistics', 'honeill-visitor-country-detection') . '</h2>';
     Honeill_Visitor_Country_Detection_Telemetry::render_setting();
 
     echo '<p class="description">' . esc_html__('This product includes GeoLite2 Data created by MaxMind, available from https://www.maxmind.com.', 'honeill-visitor-country-detection') . '</p>';
@@ -1519,7 +1521,7 @@ function honeill_visitor_country_detection_logs_tab() {
 
     echo '<h2>' . esc_html__('Copy for support', 'honeill-visitor-country-detection') . '</h2>';
     echo '<p><label for="honeill-vcd-log-export">' . esc_html__('The log as plain text, with secrets already removed.', 'honeill-visitor-country-detection') . '</label></p>';
-    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.6.2, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
+    echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection 1.6.3, WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . "\n" . Honeill_Visitor_Country_Detection_Logger::export()) . '</textarea>';
     echo '<div class="honeill-vcd-actions"><button type="button" class="button" data-copy="honeill-vcd-log-export">' . esc_html__('Copy to clipboard', 'honeill-visitor-country-detection') . '</button><span role="status" class="honeill-vcd-copied"></span>';
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Delete every log entry?', 'honeill-visitor-country-detection') . '">';
     wp_nonce_field('honeill_visitor_country_detection_log', '_honeill_visitor_country_detection_clear_nonce');

@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.2
+Stable tag: 1.6.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -121,6 +121,10 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 
 == Changelog ==
 
+= 1.6.3 =
+* Improved: tidier settings screens — code examples scroll instead of being cut off, buttons and fields line up, consistent spacing.
+* Improved: "No thanks" to usage statistics in any Honeill plugin now stops all of them asking.
+
 = 1.6.2 =
 * New: a Settings link on the Plugins screen.
 
@@ -199,6 +203,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.6.3 =
+Tidier settings screen; one "No thanks" now covers every Honeill plugin.
 
 = 1.6.2 =
 Adds a Settings link on the Plugins screen.

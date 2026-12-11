@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -121,6 +121,11 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 
 == Changelog ==
 
+= 1.6.1 =
+* Fixed: while no database was installed yet (for example in the minutes after saving a licence key), visitors' "unknown" result was cached for up to 10 minutes, so detection seemed not to work straight away. Only real lookups are cached now.
+* Improved: when MaxMind rejects a key, the message explains that a newly created key can take a few minutes to start working.
+* Developers: add-ons can add their own tab to the settings screen (`honeill_visitor_country_detection_settings_tabs` filter and `honeill_visitor_country_detection_settings_tab_{slug}` action) and a section to the Logs tab (`honeill_visitor_country_detection_logs_tab_after`), so Visitor City Detection lives on this screen instead of a separate one.
+
 = 1.6.0 =
 * New: a log of what the plugin does, under Settings → Honeill Visitor Country Detection → Logs. Choose what to record (errors only, errors and warnings (the default), activity too, or everything for 24 hours), filter entries, copy them for support or clear them. Entries are kept for 30 days and never include licence keys or IP addresses. Also `wp honeill-country log` and `wp honeill-country log clear`.
 * New: Site Health mentions errors logged in the last 24 hours.
@@ -191,6 +196,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.6.1 =
+Detection now works immediately after the database is first installed, instead of up to 10 minutes later.
 
 = 1.6.0 =
 Adds a log with adjustable detail, Site Health error reporting, lower memory use when updating the database, and support for MaxMind's City database for developers and add-ons.

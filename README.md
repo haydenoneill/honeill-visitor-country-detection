@@ -55,6 +55,10 @@ Themes, other plugins and the planned Visitor City Detection add-on rely on thes
 | Function | `honeill_visitor_country_detection_update_database()` | Download now: `true` or `WP_Error` |
 | Function | `honeill_visitor_country_detection_db_age_days()` | Age of the installed database in days, or `null` |
 | Function | `honeill_visitor_country_detection_eu_countries()` | The 27 EU member state codes |
+| Function | `honeill_visitor_country_detection_settings_tabs()` | Settings-screen tabs, slug => label (Settings first, Logs last) |
+| Filter | `honeill_visitor_country_detection_settings_tabs` | Add a tab: `$tabs['city'] = 'City';` |
+| Action | `honeill_visitor_country_detection_settings_tab_{slug}` | Render your tab's content |
+| Action | `honeill_visitor_country_detection_logs_tab_after` | Add a section below the Logs tab |
 | REST | `GET /wp-json/honeill-visitor-country-detection/v1/country` | `{ country, continent, in_eu }`, never cached |
 | WP-CLI | `wp honeill-country status \| update \| lookup <ip> \| log [clear]` | |
 

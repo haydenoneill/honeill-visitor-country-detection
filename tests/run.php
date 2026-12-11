@@ -47,7 +47,7 @@ function get_option($k, $d = false) { return $GLOBALS['options'][$k] ?? $d; }
 function wp_upload_dir() { return array('basedir' => sys_get_temp_dir() . '/honeill-vcd-test'); }
 function trailingslashit($p) { return rtrim($p, '/') . '/'; }
 function wp_cache_get() { return false; }
-function wp_cache_set() { return true; }
+function wp_cache_set() { $GLOBALS['cache_sets'] = ($GLOBALS['cache_sets'] ?? 0) + 1; return true; }
 function wp_hash($s) { return hash('sha256', 'salt' . $s); }
 
 final class Honeill_Visitor_Country_Detection_Telemetry
@@ -197,8 +197,15 @@ $GLOBALS['wpdb']->rows = array();
 $L::error('x', 'nothing at all when off');
 check('off means off', count($GLOBALS['wpdb']->rows), 0);
 
+// --- Caching: "unknown" because no database is installed must not be cached. ------------------------
+add_filter('honeill_visitor_country_detection_client_ip', function () { return '81.2.69.160'; });
+$GLOBALS['cache_sets'] = 0;
+check('with no database, the visitor is unknown', honeill_visitor_country_detection_visitor(), array('country' => '', 'continent' => '', 'in_eu' => false));
+check('and that unknown result is not cached', $GLOBALS['cache_sets'], 0);
+remove_all_filters('honeill_visitor_country_detection_client_ip');
+
 // --- Public API contract: themes and the City add-on depend on these; never rename or remove. -------
-foreach (array('lookup', 'visitor', 'client_ip', 'resolve', 'reader', 'edition', 'installed_edition', 'check_edition', 'update_database', 'db_age_days', 'eu_countries') as $fn) {
+foreach (array('lookup', 'visitor', 'client_ip', 'resolve', 'reader', 'edition', 'installed_edition', 'check_edition', 'update_database', 'db_age_days', 'eu_countries', 'settings_tabs') as $fn) {
     check("public function honeill_visitor_country_detection_{$fn}() exists", function_exists('honeill_visitor_country_detection_' . $fn), true);
 }
 foreach (array('country_code', 'continent_code', 'in_eu') as $hook) {
@@ -208,6 +215,12 @@ check('lookup() returns exactly country, continent, in_eu', array_keys(honeill_v
 check('lookup() of an invalid address is empty, not an error', honeill_visitor_country_detection_lookup('nope'), array('country' => '', 'continent' => '', 'in_eu' => false));
 honeill_visitor_country_detection_register_rest();
 check('REST route /country is unchanged', in_array('honeill-visitor-country-detection/v1/country', $GLOBALS['routes'], true), true);
+
+// --- Settings tabs for add-ons. ----------------------------------------------------------------------
+check('default tabs', array_keys(honeill_visitor_country_detection_settings_tabs()), array('settings', 'logs'));
+add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; $tabs['logs'] = 'Hijack'; $tabs['Bad Slug!'] = 'X'; return $tabs; });
+check('an add-on tab sits between Settings and Logs; built-ins can\'t be replaced', honeill_visitor_country_detection_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Logs'));
+remove_all_filters('honeill_visitor_country_detection_settings_tabs');
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

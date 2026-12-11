@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,9 @@ Visitor country, continent and EU membership from their IP via MaxMind GeoLite2 
 
 == Description ==
 
-Honeill Visitor Country Detection detects a visitor's country (ISO 3166-1 alpha-2, e.g. `GB`) from their IP address using MaxMind's GeoLite2 database, and exposes it through a single WordPress filter so your theme or plugin can use it with no hard dependency.
+Honeill Visitor Country Detection works out which country each visitor is in, on your own server, so your theme or other plugins can tailor what they show: prices in the right currency, a notice only for EU visitors, or a delivery message only for the UK. It uses MaxMind's free GeoLite2 database and makes the country available as a two-letter code (such as `GB`) through one WordPress filter, so nothing breaks if the plugin is ever removed.
+
+Need the city or region too? Add the free Honeill Visitor City Detection add-on.
 
 The GeoLite2 database is **not** bundled — MaxMind's licence does not allow redistribution. Instead you enter your own free MaxMind account ID and licence key once on the settings screen. The plugin then:
 
@@ -36,6 +38,8 @@ The continent and EU membership are available the same way:
 
 `$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // e.g. 'EU'`
 `$in_eu = apply_filters( 'honeill_visitor_country_detection_in_eu', false );`
+
+Behind a CDN or load balancer other than Cloudflare, add its public address ranges with the `honeill_visitor_country_detection_trusted_proxies` filter (an array of CIDR strings, e.g. `'203.0.113.0/24'`), or supply the visitor's IP yourself with `honeill_visitor_country_detection_client_ip`.
 
 Prefer REST? `GET /wp-json/honeill-visitor-country-detection/v1/country` returns `{ "country": "GB", "continent": "EU", "in_eu": false }` for the caller.
 
@@ -84,43 +88,55 @@ Advanced: instead of the settings fields you can define both in `wp-config.php` 
 
 == Frequently Asked Questions ==
 
-= Is it allowed to use GeoLite2 this way? =
+= What do I need to use it? =
 
-Yes. You use your own licence key to download your own copy of the database — nothing is redistributed, which is what MaxMind's licence restricts. Attribution to MaxMind is included as required.
+A free MaxMind account. Sign up at maxmind.com, create a licence key, and enter your account ID and key under Settings → Honeill Visitor Country Detection. The plugin downloads the database straight away and keeps it up to date every week. You never download or upload anything yourself.
 
-= Where is the database stored? =
+= What does it actually do on my site? =
 
-In a folder inside `wp-content/uploads/` named `honeill-visitor-country-detection-` plus a random suffix, in a file that also has a random name. It is kept out of the plugin folder so plugin updates don't wipe it. The random names mean the licensed file has no guessable web address on any server — even one that lists folder contents; on Apache an `.htaccess` file blocks direct access as well. Sites upgrading from an earlier version have their folder and file renamed automatically.
+On its own, it works out each visitor's country so your theme or other plugins can use it: for example, to show prices in the right currency, a cookie banner only to visitors in the EU, or a delivery message only to UK visitors. Your theme or a developer decides what changes; this plugin supplies the country.
 
-= Can it detect city or region, not just country? =
+= Can it detect the visitor's city or region? =
 
-It uses the lighter GeoLite2-Country database by default. Developers can switch to GeoLite2-City with the `honeill_visitor_country_detection_edition` filter (return `'GeoLite2-City'`). The plugin then downloads the City database instead, checking first that there is enough disk space; country, continent and EU detection keep working exactly as before, and city-level fields can be read from `honeill_visitor_country_detection_reader()`. The current database keeps working until the new one has downloaded, and the old one is deleted afterwards.
+Yes, with the free add-on Honeill Visitor City Detection. It adds city, region and postcode area, plus blocks for showing content to visitors in particular places and listing your nearest branches. Without the add-on, this plugin detects country, continent and EU membership only.
 
-= Where can I see what went wrong? =
+= Is it allowed to use MaxMind's free database this way? =
 
-Settings → Honeill Visitor Country Detection → Logs. By default it records errors and warnings (failed downloads, the licence rule, a database that couldn't be opened). You can record everything for 24 hours while diagnosing a problem, then it switches itself back. Licence keys and IP addresses are never recorded. "Copy to clipboard" gives you a plain-text version to send with a support request, and `wp honeill-country log` shows the same entries from the command line.
-
-= My site is behind Cloudflare / a load balancer. Will it still work? =
-
-Yes. The plugin reads the connection's real address and only trusts `X-Forwarded-For` entries added by proxies it can vouch for: your host's own private-network proxy and Cloudflare's published IP ranges. Visitors coming through Cloudflare get Cloudflare's own country header. If you use another CDN or load balancer with public IPs, add its ranges with the `honeill_visitor_country_detection_trusted_proxies` filter (an array of CIDR strings, e.g. `'203.0.113.0/24'`), or replace the detected IP entirely with the `honeill_visitor_country_detection_client_ip` filter.
-
-= Can a visitor fake their country? =
-
-Not by sending headers. `X-Forwarded-For` entries a visitor adds themselves are ignored, and Cloudflare's country header is only believed when the request really came from Cloudflare. A visitor can still change their apparent country with a VPN, as with any IP-based lookup — so use the country for content, never for access control.
+Yes. You download your own copy with your own licence key, so nothing is redistributed, and the plugin credits MaxMind as their licence requires.
 
 = Why was my database deleted? =
 
-MaxMind's GeoLite licence doesn't allow an outdated database to be kept for more than 30 days after a newer one is released, or any copy to be kept once you stop using your licence key. The plugin follows that: it deletes a database that hasn't been updated for 30 days (warning you from day 14, on the settings screen and in Site Health), and deletes it when you remove your key. Fix whatever is stopping the updates (the settings screen shows the last error) and click "Update database now".
-
-= Does it work with page caching? =
-
-The filters run in PHP, so if a page cache serves the same HTML to everyone, every visitor sees whichever country was detected when the page was cached. Use the result where the page isn't cached, or fetch the REST endpoint from JavaScript (its responses are never cached).
+MaxMind's licence doesn't allow an out-of-date database to be kept for more than 30 days after a newer one is released, or kept at all once you stop using your licence key. So if updates keep failing, the plugin warns you from day 14 (on its settings screen and in Site Health) and deletes the database on day 30, and removing your key deletes it straight away. Fix what's stopping the updates (the settings screen shows the last error), then click "Update database now".
 
 = Downloads fail. Why? =
 
-Most often an incorrect account ID or licence key (MaxMind returns 401/403), or the PHP `zlib` extension is missing (needed to unpack the download). The settings screen's status table shows both, along with the reason for the last failed update — including automatic weekly ones. A failed download never replaces a working database.
+Usually the account ID or licence key is wrong, or the server is missing the PHP zlib extension that unpacks the download (your host can switch it on). The settings screen shows both, and the reason for the last failed update. A failed download never replaces a working database.
+
+= Does it work with page caching? =
+
+Partly. If a page cache serves the same page to everyone, every visitor sees whichever country was detected when the page was cached. Use the country on pages that aren't cached, or use the City add-on's blocks, which choose content in the visitor's browser and work with any cache.
+
+= My site uses Cloudflare or a load balancer. Will it still work? =
+
+Yes. Behind Cloudflare it uses Cloudflare's own country information, and it works behind most hosts' load balancers without any set-up. If you use a different CDN, a developer may need to tell the plugin its address ranges (see "Use it in your code" above).
+
+= Can a visitor fake their country? =
+
+Only with a VPN, as with any IP-based lookup; they can't do it by tampering with the request. So use the country to tailor content, never to control who can access something.
+
+= Where is the database stored? =
+
+In a folder in `wp-content/uploads` with a random name, so plugin updates don't remove it and it has no guessable web address.
+
+= Where can I see what went wrong? =
+
+Settings → Honeill Visitor Country Detection → Diagnostics. It records errors and warnings by default; you can record everything for 24 hours while looking into a problem. "Copy to clipboard" gives you a plain-text version to send with a support request. Licence keys and IP addresses are never recorded.
 
 == Changelog ==
+
+= 1.7.1 =
+* Clearer FAQs and description, written for site owners; developer details are now in "Use it in your code".
+* The Logs tab is now called Diagnostics, the same as in the other Honeill plugins.
 
 = 1.7.0 =
 * New: optional feature counts in usage statistics, with their own separate yes. Sites that already share usage statistics are asked once whether to add them; nothing extra is sent unless they agree. See "External services" for exactly what is counted.
@@ -208,6 +224,9 @@ Most often an incorrect account ID or licence key (MaxMind returns 401/403), or 
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.7.1 =
+Clearer help text and consistent naming. No changes to how the plugin works.
 
 = 1.7.0 =
 Adds optional feature counts to usage statistics, with their own separate consent.

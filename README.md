@@ -55,16 +55,16 @@ Themes, other plugins and the planned Visitor City Detection add-on rely on thes
 | Function | `honeill_visitor_country_detection_update_database()` | Download now: `true` or `WP_Error` |
 | Function | `honeill_visitor_country_detection_db_age_days()` | Age of the installed database in days, or `null` |
 | Function | `honeill_visitor_country_detection_eu_countries()` | The 27 EU member state codes |
-| Function | `honeill_visitor_country_detection_settings_tabs()` | Settings-screen tabs, slug => label (Settings first, Logs last) |
+| Function | `honeill_visitor_country_detection_settings_tabs()` | Settings-screen tabs, slug => label (Settings first, Diagnostics last; its slug is `logs`) |
 | Filter | `honeill_visitor_country_detection_settings_tabs` | Add a tab: `$tabs['city'] = 'City';` |
 | Action | `honeill_visitor_country_detection_settings_tab_{slug}` | Render your tab's content |
-| Action | `honeill_visitor_country_detection_logs_tab_after` | Add a section below the Logs tab |
+| Action | `honeill_visitor_country_detection_logs_tab_after` | Add a section below the Diagnostics tab |
 | REST | `GET /wp-json/honeill-visitor-country-detection/v1/country` | `{ country, continent, in_eu }`, never cached |
 | WP-CLI | `wp honeill-country status \| update \| lookup <ip> \| log [clear]` | |
 
 ## Logging
 
-Settings → Honeill Visitor Country Detection → **Logs**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_visitor_country_detection_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_visitor_country_detection_log_days` and `_log_max_rows` filters), and never contain the licence key or IP addresses (stored as a salted hash at debug level). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
+Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_visitor_country_detection_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_visitor_country_detection_log_days` and `_log_max_rows` filters), and never contain the licence key or IP addresses (stored as a salted hash at debug level). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
 
 ## Setup
 

@@ -223,7 +223,7 @@ check('REST route /country is unchanged', in_array('honeill-visitor-country-dete
 // --- Settings tabs for add-ons. ----------------------------------------------------------------------
 check('default tabs', array_keys(honeill_visitor_country_detection_settings_tabs()), array('settings', 'logs'));
 add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; $tabs['logs'] = 'Hijack'; $tabs['Bad Slug!'] = 'X'; return $tabs; });
-check('an add-on tab sits between Settings and Logs; built-ins can\'t be replaced', honeill_visitor_country_detection_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Logs'));
+check('an add-on tab sits between Settings and Diagnostics; built-ins can\'t be replaced', honeill_visitor_country_detection_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Diagnostics'));
 remove_all_filters('honeill_visitor_country_detection_settings_tabs');
 
 // --- Feature counts (only with the separate yes; sampled). -------------------------------------

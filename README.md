@@ -29,13 +29,13 @@ REST:
 GET /wp-json/honeill-visitor-country-detection/v1/country   →   { "country": "GB", "continent": "EU", "in_eu": false }
 ```
 
-The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another. If your pages are cached, use the REST endpoint from JavaScript rather than the filters in PHP.
+The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another. If your pages are cached, use the REST endpoint from JavaScript rather than the filters in PHP, or turn on **Stop pages that read the country in PHP from being page-cached** (Settings → "Use it in your code"; off by default). With it on, any request that reads the country in PHP sets `DONOTCACHEPAGE` and no-cache headers. The `honeill_visitor_country_detection_prevent_page_cache` filter overrides the setting.
 
 WP-CLI: `wp honeill-country status`, `wp honeill-country update`, `wp honeill-country lookup 81.2.69.160`, `wp honeill-country log` (and `log clear`). The settings screen also shows what it detects for you and has a test lookup box, and Site Health warns when the database is missing or out of date.
 
 ## Public API
 
-Themes, other plugins and the planned Visitor City Detection add-on rely on these. They are never renamed or removed in a minor release, and `tests/run.php` fails if one changes ([plugin standard](https://github.com/haydenoneill/personal-workspace/blob/main/docs/wordpress-plugin-standard.md) §1).
+Themes, other plugins and the [Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) add-on rely on these. They are never renamed or removed in a minor release, and `tests/run.php` fails if one changes ([plugin standard](https://github.com/haydenoneill/personal-workspace/blob/main/docs/wordpress-plugin-standard.md) §1).
 
 | Kind | Name | Returns / does |
 |---|---|---|
@@ -45,6 +45,7 @@ Themes, other plugins and the planned Visitor City Detection add-on rely on thes
 | Filter | `honeill_visitor_country_detection_trusted_proxies` | Extra proxy CIDR ranges to trust |
 | Filter | `honeill_visitor_country_detection_client_ip` | Replace the detected visitor IP |
 | Filter | `honeill_visitor_country_detection_edition` | `'GeoLite2-Country'` (default) or `'GeoLite2-City'` |
+| Filter | `honeill_visitor_country_detection_prevent_page_cache` | `true` to keep pages that read the country in PHP out of page caches (default: the setting, off) |
 | Function | `honeill_visitor_country_detection_lookup( $ip )` | `[ 'country', 'continent', 'in_eu' ]` for any IP, uncached |
 | Function | `honeill_visitor_country_detection_visitor()` | The same for the current visitor (cached, Cloudflare-aware) |
 | Function | `honeill_visitor_country_detection_client_ip()` | The visitor's IP after proxy handling |
@@ -64,13 +65,15 @@ Themes, other plugins and the planned Visitor City Detection add-on rely on thes
 
 ## Logging
 
-Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_visitor_country_detection_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_visitor_country_detection_log_days` and `_log_max_rows` filters), and never contain the licence key or IP addresses (stored as a salted hash at debug level). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
+Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_visitor_country_detection_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_visitor_country_detection_log_days` and `_log_max_rows` filters), and never contain the licence key, visitors' IP addresses or their locations (lookups are logged as "[IP address]"). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
 
 ## Setup
 
 1. Create a free MaxMind account and a licence key: <https://www.maxmind.com/en/geolite2/signup>
 2. Go to **Settings → Honeill Visitor Country Detection**, enter your account ID and licence key, and click **Save & download database**.
 3. The database downloads straight away and refreshes weekly through WP-Cron.
+
+The account ID must be a number and the key letters, numbers and underscores (16–64 characters); anything else is refused with an error rather than saved. Both fields are marked so browsers and password managers don't fill them with your WordPress login.
 
 You can keep the credentials out of the database by defining them in `wp-config.php`:
 
@@ -81,7 +84,7 @@ define( 'HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY', 'your-key' );
 
 The GeoLite2 database is **not** bundled, because MaxMind's licence doesn't allow redistribution. Each site downloads its own copy with its own key.
 
-MaxMind's licence also requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the key is removed.
+MaxMind's licence also requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin measures age from MaxMind's own build date, warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the key is removed or the plugin is deactivated (reactivating downloads it again). Leftover temporary download files are cleaned up after an hour.
 
 ## Security model
 
@@ -98,7 +101,7 @@ Use the country for content, never for access control: a VPN changes it.
 
 ## Usage statistics (opt-in)
 
-The plugin can send basic, non-personal site information (site address, WordPress/PHP/database versions, language, theme, web server, memory limit, and user/post/page/media counts) to its author once a week, **only if an administrator opts in**. It's off by default, can be turned off at any time in the plugin settings, and opting out or deleting the plugin erases the site's data. Details: <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
+Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author basic site information: the plugin version, a random ID for the site, the site address, WordPress/PHP/database versions, language, whether it's a multisite, user/post/page/media counts, the web server's name (without its version), the theme name and the PHP memory limit. The site address can identify a person or business, so it's treated as personal data. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. Opting out or deleting the plugin asks for the site's data to be erased, retrying for up to a day; anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt` and <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
 
 ## Development
 

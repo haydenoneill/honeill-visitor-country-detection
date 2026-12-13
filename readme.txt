@@ -22,7 +22,7 @@ The GeoLite2 database is **not** bundled — MaxMind's licence does not allow re
 * stores it in `wp-content/uploads` (so it survives plugin updates),
 * and refreshes it automatically every week via WP-Cron, checking every download before it replaces the current database.
 
-MaxMind's licence requires an outdated database to be deleted within 30 days of a newer one being released, and every copy to be deleted when your licence ends. So if updates keep failing, the plugin warns you after 14 days and deletes the database after 30; removing your licence key deletes it straight away.
+MaxMind's licence requires an outdated database to be deleted within 30 days of a newer one being released, and every copy to be deleted when your licence ends. So if updates keep failing, the plugin warns you after 14 days and deletes the database after 30; removing your licence key or deactivating the plugin deletes it straight away (reactivating downloads it again).
 
 You never download or upload a database by hand.
 

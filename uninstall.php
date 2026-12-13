@@ -47,8 +47,19 @@ function honeill_visitor_country_detection_uninstall_site()
             'body'    => wp_json_encode(array('install_id' => $install_id, 'plugin' => 'honeill-visitor-country-detection')),
         ));
     }
+    // An erase request that hadn't been confirmed yet is sent once more.
+    $honeill_pending = get_option('honeill_visitor_country_detection_telemetry_forget', array());
+    if (is_array($honeill_pending) && !empty($honeill_pending['id']) && $honeill_pending['id'] !== $install_id) {
+        wp_safe_remote_post('https://plugin-telemetry.haydenoneill.co.uk/api/v1/forget', array(
+            'timeout' => 5,
+            'headers' => array('Content-Type' => 'application/json'),
+            'body'    => wp_json_encode(array('install_id' => (string) $honeill_pending['id'], 'plugin' => 'honeill-visitor-country-detection')),
+        ));
+    }
+    delete_option('honeill_visitor_country_detection_telemetry_forget');
+    wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_forget');
 
-    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db') as $option) {
+    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db', 'build_epoch', 'no_page_cache') as $option) {
         delete_option('honeill_visitor_country_detection_' . $option);
     }
     delete_transient('honeill_visitor_country_detection_switch_tried');

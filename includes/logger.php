@@ -159,7 +159,7 @@ final class Honeill_Visitor_Country_Detection_Logger
             } elseif (is_array($value)) {
                 $context[$key] = self::redact($value);
             } elseif (is_string($value) && filter_var($value, FILTER_VALIDATE_IP)) {
-                $context[$key] = 'ip:' . substr(wp_hash($value, 'nonce'), 0, 12);
+                $context[$key] = '[IP address]'; // never stored, not even scrambled
             } elseif (is_string($value)) {
                 $context[$key] = self::scrub($value);
             }

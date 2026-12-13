@@ -191,7 +191,7 @@ check('the plugin prefix is dropped from codes', $row['code'], 'http');
 check('known secrets are stripped from messages', $row['message'], 'MaxMind failed for key [redacted]');
 $ctx = json_decode($row['context'], true);
 check('credential keys are redacted, even nested', array($ctx['license_key'], $ctx['nested']['authorization']), array('[redacted]', '[redacted]'));
-check('IP addresses are stored as a hash', strpos($ctx['ip'], 'ip:') === 0 && strpos($row['context'], '81.2.69.160') === false, true);
+check('IP addresses are never stored, not even scrambled', $ctx['ip'] === '[IP address]' && strpos($row['context'], '81.2.69.160') === false, true);
 $L::set_level($L::DEBUG);
 check('debug can be switched on', $L::level(), $L::DEBUG);
 $GLOBALS['options']['honeill_visitor_country_detection_log_level']['until'] = time() - 1;
@@ -250,6 +250,17 @@ $m = honeill_visitor_country_detection_telemetry_metrics(array());
 check('the weekly figure covers the last 7 days only', $m['lookups_7d'], 6 * 100 + 20);
 check('metrics name only the agreed keys', array_keys($m), array('edition', 'source', 'lookups_7d', 'database_age_days'));
 unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
+
+// --- 1.8.0: keys, page caching. ----------------------------------------------------------------------
+check('a MaxMind licence key is accepted', honeill_visitor_country_detection_valid_key('abcDEF_1234567890abcdefGHIJ_klmnopqrstuv'), true);
+check('an older 16-character key is accepted', honeill_visitor_country_detection_valid_key('A1b2C3d4E5f6G7h8'), true);
+check('an empty field keeps the saved key', honeill_visitor_country_detection_valid_key(''), true);
+check('a typical password is refused', honeill_visitor_country_detection_valid_key('Summer!2024#pass'), false);
+check('a short word is refused', honeill_visitor_country_detection_valid_key('admin'), false);
+check('page caching is left alone by default', honeill_visitor_country_detection_prevents_page_cache(), false);
+$GLOBALS['options']['honeill_visitor_country_detection_no_page_cache'] = '1';
+check('the page-cache setting can be turned on', honeill_visitor_country_detection_prevents_page_cache(), true);
+unset($GLOBALS['options']['honeill_visitor_country_detection_no_page_cache']);
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

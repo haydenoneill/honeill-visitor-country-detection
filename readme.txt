@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.7.1
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -68,9 +68,9 @@ Optional usage statistics:
 
 * **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
 * **Only if you opt in.** Honeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
-* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased.
-* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server software, the active theme's name and the PHP memory limit. No personal data or content is sent.
-* **Feature counts, only with a separate yes:** which database is installed (Country or City) and how old it is, and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
+* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
+* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
+* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, whether the database is in use, and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
 * **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
 
 == Installation ==
@@ -114,7 +114,7 @@ Usually the account ID or licence key is wrong, or the server is missing the PHP
 
 = Does it work with page caching? =
 
-Partly. If a page cache serves the same page to everyone, every visitor sees whichever country was detected when the page was cached. Use the country on pages that aren't cached, or use the City add-on's blocks, which choose content in the visitor's browser and work with any cache.
+Yes, with one thing to know. The REST endpoint (and the City add-on's blocks) work with any cache, because each visitor's browser asks for its own result. If your theme shows different content by country in PHP, a page cache can serve one visitor's version to everyone: either keep that content to pages that aren't cached, or turn on "Stop pages that read the country in PHP from being page-cached" under "Use it in your code". It's off by default, so nothing changes until you choose it.
 
 = My site uses Cloudflare or a load balancer. Will it still work? =
 
@@ -122,7 +122,7 @@ Yes. Behind Cloudflare it uses Cloudflare's own country information, and it work
 
 = Can a visitor fake their country? =
 
-Only with a VPN, as with any IP-based lookup; they can't do it by tampering with the request. So use the country to tailor content, never to control who can access something.
+Yes, with a VPN or a proxy, as with any IP-based lookup. So use the country to tailor content, never to control who can access something.
 
 = Where is the database stored? =
 
@@ -133,6 +133,15 @@ In a folder in `wp-content/uploads` with a random name, so plugin updates don't 
 Settings → Honeill Visitor Country Detection → Diagnostics. It records errors and warnings by default; you can record everything for 24 hours while looking into a problem. "Copy to clipboard" gives you a plain-text version to send with a support request. Licence keys and IP addresses are never recorded.
 
 == Changelog ==
+
+= 1.8.0 =
+* Security: browsers and password managers can no longer fill the MaxMind account ID and licence key with a WordPress login, and anything that isn't a MaxMind key or account ID is refused instead of being saved and sent to MaxMind.
+* Licence: the database's age now comes from MaxMind's own build date, so a migrated or restored copy can't outlive the 30-day rule; deactivating the plugin deletes the database (reactivating downloads it again straight away); leftovers from an interrupted download are removed after an hour; and the database is deleted if the licence key is removed from wp-config.php.
+* Privacy: the debug log no longer records anything derived from visitors' IP addresses.
+* New: an optional setting to keep pages that read the country in PHP out of page caches. Off by default.
+* Accessibility: the account ID and licence key fields are linked to their help text.
+* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one Honeill question shows per screen.
+
 
 = 1.7.1 =
 * Clearer FAQs and description, written for site owners; developer details are now in "Use it in your code".

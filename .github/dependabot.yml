@@ -13,3 +13,14 @@ updates:
         patterns: ["*"]      # one PR for all action bumps
     commit-message:
       prefix: ci
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      composer:
+        patterns: ["*"]
+    commit-message:
+      prefix: deps

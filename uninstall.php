@@ -10,21 +10,23 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 
-function honeill_visitor_country_detection_uninstall_site($folder = null)
-{
+/**
+ * Removes one site's data, or, given the network's folder name, only the network's shared database.
+ * Names from before 1.10.0 (honeill_visitor_country_detection_…) are removed too, in case the plugin
+ * is deleted before its one-time upgrade has run on a site.
+ */
+function honeill_vcd_uninstall_site($folder = null) {
+    global $wpdb;
+
     $network = $folder !== null; // the network's shared folder, under the main site's uploads
     $uploads = wp_upload_dir(null, false);
-    $folders = $network ? array() : array('honeill-visitor-country-detection');
-    if (!$network) {
-        $folder = (string) get_option('honeill_visitor_country_detection_folder', '');
-    }
-
-    // Only ever touch folders whose names this plugin itself creates.
-    if (preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', $folder)) {
-        $folders[] = $folder;
-    }
+    $folders = $network ? array($folder) : array('honeill-visitor-country-detection', (string) get_option('honeill_vcd_folder', ''), (string) get_option('honeill_visitor_country_detection_folder', ''));
 
     foreach ($folders as $name) {
+        // Only ever touch folders whose names this plugin itself creates.
+        if ($name !== 'honeill-visitor-country-detection' && !preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', (string) $name)) {
+            continue;
+        }
         $dir = trailingslashit($uploads['basedir']) . $name;
         if (!is_dir($dir)) {
             continue;
@@ -45,43 +47,38 @@ function honeill_visitor_country_detection_uninstall_site($folder = null)
         return;
     }
 
-    // If this site opted in to usage statistics, ask for its data to be erased.
-    $install_id = (string) get_option('honeill_visitor_country_detection_install_id', '');
-    if ($install_id !== '' && get_option('honeill_visitor_country_detection_telemetry') === 'yes') {
-        wp_safe_remote_post('https://plugin-telemetry.haydenoneill.co.uk/api/v1/forget', array(
-            'timeout' => 5,
-            'headers' => array('Content-Type' => 'application/json'),
-            'body'    => wp_json_encode(array('install_id' => $install_id, 'plugin' => 'honeill-visitor-country-detection')),
-        ));
-    }
-    // An erase request that hadn't been confirmed yet is sent once more.
-    $honeill_pending = get_option('honeill_visitor_country_detection_telemetry_forget', array());
-    if (is_array($honeill_pending) && !empty($honeill_pending['id']) && $honeill_pending['id'] !== $install_id) {
-        wp_safe_remote_post('https://plugin-telemetry.haydenoneill.co.uk/api/v1/forget', array(
-            'timeout' => 5,
-            'headers' => array('Content-Type' => 'application/json'),
-            'body'    => wp_json_encode(array('install_id' => (string) $honeill_pending['id'], 'plugin' => 'honeill-visitor-country-detection')),
-        ));
-    }
-    delete_option('honeill_visitor_country_detection_telemetry_forget');
-    wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_forget');
+    foreach (array('honeill_vcd', 'honeill_visitor_country_detection') as $prefix) {
+        // If this site opted in to usage statistics, ask for its data to be erased.
+        $install_id = (string) get_option($prefix . '_install_id', '');
+        $pending = get_option($prefix . '_telemetry_forget', array());
+        $erase = array();
+        if ($install_id !== '' && get_option($prefix . '_telemetry') === 'yes') {
+            $erase[] = $install_id;
+        }
+        // An erase request that hadn't been confirmed yet is sent once more.
+        if (is_array($pending) && !empty($pending['id']) && $pending['id'] !== $install_id) {
+            $erase[] = (string) $pending['id'];
+        }
+        foreach ($erase as $id) {
+            wp_safe_remote_post('https://plugin-telemetry.haydenoneill.co.uk/api/v1/forget', array(
+                'timeout' => 5,
+                'headers' => array('Content-Type' => 'application/json'),
+                'body' => wp_json_encode(array('install_id' => $id, 'plugin' => 'honeill-visitor-country-detection')),
+            ));
+        }
 
-    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db', 'build_epoch', 'no_page_cache', 'network', 'edition') as $option) {
-        delete_option('honeill_visitor_country_detection_' . $option);
+        foreach (array('version', 'license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition', 'no_page_cache', 'network', 'lookups', 'log_db', 'log_level', 'telemetry', 'telemetry_counts', 'telemetry_forget', 'install_id') as $option) {
+            delete_option($prefix . '_' . $option);
+        }
+        foreach (array('refresh', 'licence_check', 'switch', 'telemetry_send', 'telemetry_forget') as $hook) {
+            wp_unschedule_hook($prefix . '_' . $hook);
+        }
+        delete_transient($prefix . '_switch_tried');
+        delete_transient($prefix . '_reader_failed');
+        delete_metadata('user', 0, $prefix . '_telemetry_later', '', true);
+        $wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . $prefix . '_log'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- dropping the plugin's own table on uninstall
     }
-    delete_transient('honeill_visitor_country_detection_switch_tried');
-    delete_transient('honeill_visitor_country_detection_reader_failed');
 
-    global $wpdb;
-    $wpdb->query('DROP TABLE IF EXISTS ' . $wpdb->prefix . 'honeill_visitor_country_detection_log'); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- dropping the plugin's own table on uninstall
-
-    wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
-    wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_send');
-    wp_clear_scheduled_hook('honeill_visitor_country_detection_licence_check');
-    wp_clear_scheduled_hook('honeill_visitor_country_detection_switch');
-    delete_metadata('user', 0, 'honeill_visitor_country_detection_telemetry_later', '', true);
-    delete_option('honeill_visitor_country_detection_telemetry_counts');
-    delete_option('honeill_visitor_country_detection_lookups');
     // The shared "don't ask" choice belongs to every Honeill plugin: only the last one removes it.
     if (count((array) glob(WP_PLUGIN_DIR . '/honeill-*', GLOB_ONLYDIR)) <= 1) {
         delete_option('honeill_plugins_telemetry_declined');
@@ -90,17 +87,19 @@ function honeill_visitor_country_detection_uninstall_site($folder = null)
 }
 
 if (is_multisite()) {
-    foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $honeill_visitor_country_detection_site_id) {
-        switch_to_blog((int) $honeill_visitor_country_detection_site_id);
-        honeill_visitor_country_detection_uninstall_site();
+    foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $honeill_vcd_site_id) {
+        switch_to_blog((int) $honeill_vcd_site_id);
+        honeill_vcd_uninstall_site();
         restore_current_blog();
     }
     switch_to_blog(get_main_site_id());
-    honeill_visitor_country_detection_uninstall_site((string) get_site_option('honeill_visitor_country_detection_folder', ''));
-    restore_current_blog();
-    foreach (array('license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition') as $honeill_visitor_country_detection_option) {
-        delete_site_option('honeill_visitor_country_detection_' . $honeill_visitor_country_detection_option);
+    foreach (array('honeill_vcd', 'honeill_visitor_country_detection') as $honeill_vcd_prefix) {
+        honeill_vcd_uninstall_site((string) get_site_option($honeill_vcd_prefix . '_folder', ''));
+        foreach (array('license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition') as $honeill_vcd_option) {
+            delete_site_option($honeill_vcd_prefix . '_' . $honeill_vcd_option);
+        }
     }
+    restore_current_blog();
 } else {
-    honeill_visitor_country_detection_uninstall_site();
+    honeill_vcd_uninstall_site();
 }

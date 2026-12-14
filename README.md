@@ -9,12 +9,22 @@ Detect a visitor's country (ISO 3166-1 alpha-2, e.g. `GB`), continent and EU mem
 
 **Install it from WordPress.org:** <https://wordpress.org/plugins/honeill-visitor-country-detection/>
 
-## Usage
+This file is for developers. Site owners: the WordPress.org description and FAQs are in [`readme.txt`](readme.txt), and the plugin has a **Help** tab under **Settings → Honeill Visitor Country Detection**. How the plugin is put together is in [`docs/architecture.md`](docs/architecture.md).
+
+## What it does
+
+- **The visitor's country** as a two-letter code (`GB`), their continent and whether they are in the EU, worked out on the site's own server from their IP address.
+- **MaxMind's free GeoLite2 database**, downloaded with the site's own account ID and licence key, checked against MaxMind's published checksum, refreshed every week, and deleted when MaxMind's licence says it must be.
+- **Cloudflare's country header** is used instead for visitors who come through Cloudflare: exact, and no lookup needed.
+- **One filter to read it**, so a theme keeps working if the plugin is ever removed, plus functions, a REST endpoint for cached pages and WP-CLI.
+- **An add-on for more detail:** [Honeill Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) adds city, region, postcode and time zone, and two blocks.
+
+## Using it
 
 ```php
-$country   = apply_filters( 'honeill_visitor_country_detection_country_code', '' );   // 'GB'
-$continent = apply_filters( 'honeill_visitor_country_detection_continent_code', '' ); // 'EU'
-$in_eu     = apply_filters( 'honeill_visitor_country_detection_in_eu', false );       // false
+$country = apply_filters( 'honeill_vcd_country_code', '' ); // 'GB'
+$continent = apply_filters( 'honeill_vcd_continent_code', '' ); // 'EU'
+$in_eu = apply_filters( 'honeill_vcd_in_eu', false ); // false
 
 if ( $country === 'GB' ) {
     // visitor is in the United Kingdom
@@ -29,43 +39,9 @@ REST:
 GET /wp-json/honeill-visitor-country-detection/v1/country   →   { "country": "GB", "continent": "EU", "in_eu": false }
 ```
 
-The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another. If your pages are cached, use the REST endpoint from JavaScript rather than the filters in PHP, or turn on **Stop pages that read the country in PHP from being page-cached** (Settings → "Use it in your code"; off by default). With it on, any request that reads the country in PHP sets `DONOTCACHEPAGE` and no-cache headers. The `honeill_visitor_country_detection_prevent_page_cache` filter overrides the setting.
+The response is sent with no-cache headers, so a CDN or page cache never shares one visitor's result with another. If your pages are cached, use the REST endpoint from JavaScript rather than the filters in PHP, or turn on **Stop pages that read the country in PHP from being page-cached** (Help tab → For developers; off by default). With it on, any request that reads the country in PHP sets `DONOTCACHEPAGE` and no-cache headers. The `honeill_vcd_prevent_page_cache` filter overrides the setting.
 
 WP-CLI: `wp honeill-country status`, `wp honeill-country update`, `wp honeill-country lookup 81.2.69.160`, `wp honeill-country log` (and `log clear`). The settings screen also shows what it detects for you and has a test lookup box, and Site Health warns when the database is missing or out of date.
-
-## Public API
-
-Themes, other plugins and the [Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) add-on rely on these. They are never renamed or removed in a minor release, and `tests/run.php` fails if one changes ([plugin standard](https://github.com/haydenoneill/personal-workspace/blob/main/docs/wordpress-plugin-standard.md) §1).
-
-| Kind | Name | Returns / does |
-|---|---|---|
-| Filter | `honeill_visitor_country_detection_country_code` | Visitor's ISO 3166-1 alpha-2 code, or `''` |
-| Filter | `honeill_visitor_country_detection_continent_code` | Continent code (`AF`, `AN`, `AS`, `EU`, `NA`, `OC`, `SA`), or `''` |
-| Filter | `honeill_visitor_country_detection_in_eu` | `true` when the visitor is in an EU member state |
-| Filter | `honeill_visitor_country_detection_trusted_proxies` | Extra proxy CIDR ranges to trust |
-| Filter | `honeill_visitor_country_detection_client_ip` | Replace the detected visitor IP |
-| Filter | `honeill_visitor_country_detection_edition` | `'GeoLite2-Country'` (default) or `'GeoLite2-City'` |
-| Filter | `honeill_visitor_country_detection_prevent_page_cache` | `true` to keep pages that read the country in PHP out of page caches (default: the setting, off) |
-| Function | `honeill_visitor_country_detection_lookup( $ip )` | `[ 'country', 'continent', 'in_eu' ]` for any IP, uncached |
-| Function | `honeill_visitor_country_detection_visitor()` | The same for the current visitor (cached, Cloudflare-aware) |
-| Function | `honeill_visitor_country_detection_client_ip()` | The visitor's IP after proxy handling |
-| Function | `honeill_visitor_country_detection_resolve()` | `[ 'ip', 'cloudflare' ]`: the IP and whether the request came through Cloudflare |
-| Function | `honeill_visitor_country_detection_reader()` | The open `MaxMind\Db\Reader`, or `false` (for reading extra fields, such as City data) |
-| Function | `honeill_visitor_country_detection_edition()` / `_installed_edition()` | The edition asked for / the edition installed |
-| Function | `honeill_visitor_country_detection_check_edition()` | Schedules a download when they differ (call from an add-on's activation and deactivation hooks) |
-| Function | `honeill_visitor_country_detection_update_database()` | Download now: `true` or `WP_Error` |
-| Function | `honeill_visitor_country_detection_db_age_days()` | Age of the installed database in days, or `null` |
-| Function | `honeill_visitor_country_detection_eu_countries()` | The 27 EU member state codes |
-| Function | `honeill_visitor_country_detection_settings_tabs()` | Settings-screen tabs, slug => label (Settings first, Diagnostics last; its slug is `logs`) |
-| Filter | `honeill_visitor_country_detection_settings_tabs` | Add a tab: `$tabs['city'] = 'City';` |
-| Action | `honeill_visitor_country_detection_settings_tab_{slug}` | Render your tab's content |
-| Action | `honeill_visitor_country_detection_logs_tab_after` | Add a section below the Diagnostics tab |
-| REST | `GET /wp-json/honeill-visitor-country-detection/v1/country` | `{ country, continent, in_eu }`, never cached |
-| WP-CLI | `wp honeill-country status \| update \| lookup <ip> \| log [clear]` | |
-
-## Logging
-
-Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_visitor_country_detection_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_visitor_country_detection_log_days` and `_log_max_rows` filters), and never contain the licence key, visitors' IP addresses or their locations (lookups are logged as "[IP address]"). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
 
 ## Setup
 
@@ -78,8 +54,8 @@ The account ID must be a number and the key letters, numbers and underscores (16
 You can keep the credentials out of the database by defining them in `wp-config.php`:
 
 ```php
-define( 'HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID', '123456' );
-define( 'HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY', 'your-key' );
+define( 'HONEILL_VCD_ACCOUNT_ID', '123456' );
+define( 'HONEILL_VCD_LICENSE_KEY', 'your-key' );
 ```
 
 The GeoLite2 database is **not** bundled, because MaxMind's licence doesn't allow redistribution. Each site downloads its own copy with its own key.
@@ -100,15 +76,85 @@ MaxMind's licence also requires outdated databases to be deleted within 30 days 
 ## Security model
 
 - **Visitor IP:** `X-Forwarded-For` is read from the right, and only hops from trusted proxies are skipped: private/loopback addresses, Cloudflare's published ranges, and anything you add. Entries a visitor adds themselves are ignored. Cloudflare's `CF-IPCountry` is only believed when the request really came through Cloudflare.
-  - Add your own CDN or load balancer: `honeill_visitor_country_detection_trusted_proxies` (array of CIDR strings)
-  - Replace the IP entirely: `honeill_visitor_country_detection_client_ip`
+  - Add your own CDN or load balancer: `honeill_vcd_trusted_proxies` (array of CIDR strings)
+  - Replace the IP entirely: `honeill_vcd_client_ip`
 - **Licensed file:** it is stored in `wp-content/uploads` under a random folder *and* file name, and blocked by `.htaccess` on Apache. It has no guessable URL, even on servers that list folder contents.
 - **Downloads:** MaxMind's current endpoint is used with HTTP Basic auth, so the key is never put in a URL. The storage redirect is followed without credentials. Size and unpacked size are capped, and free disk space is checked first. The archive is streamed to disk and unpacked a chunk at a time without Phar, so memory use stays small even for the City database. Every download is checked against the SHA-256 MaxMind publishes for it (`suffix=tar.gz.sha256`, fetched first and again on a mismatch in case a release landed in between), then opened and checked to be the edition asked for, before it atomically replaces the current one (#15).
 - The licence key is write-only in the admin and scrubbed from every error message.
 
-- **Privacy:** visitor IPs are looked up on the server and never stored or sent anywhere. Cache keys are a salted `wp_hash()` of the IP, not a reversible MD5. Suggested privacy policy text is added for the site owner.
-
 Use the country for content, never for access control: a VPN changes it.
+
+## Public API
+
+Themes, other plugins and the [Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) add-on rely on these. They are never removed in a minor release (the names used before 1.10.0 still work: see below), and `tests/run.php` fails if one changes ([plugin standard](https://github.com/haydenoneill/personal-workspace/blob/main/docs/wordpress-plugin-standard.md) §1).
+
+| Kind | Name | Returns / does |
+|---|---|---|
+| Filter | `honeill_vcd_country_code` | Visitor's ISO 3166-1 alpha-2 code, or `''` |
+| Filter | `honeill_vcd_continent_code` | Continent code (`AF`, `AN`, `AS`, `EU`, `NA`, `OC`, `SA`), or `''` |
+| Filter | `honeill_vcd_in_eu` | `true` when the visitor is in an EU member state |
+| Filter | `honeill_vcd_trusted_proxies` | Extra proxy CIDR ranges to trust |
+| Filter | `honeill_vcd_client_ip` | Replace the detected visitor IP |
+| Filter | `honeill_vcd_edition` | `'GeoLite2-Country'` (default) or `'GeoLite2-City'` |
+| Filter | `honeill_vcd_prevent_page_cache` | `true` to keep pages that read the country in PHP out of page caches (default: the setting, off) |
+| Function | `honeill_vcd_lookup( $ip )` | `[ 'country', 'continent', 'in_eu' ]` for any IP, uncached |
+| Function | `honeill_vcd_visitor()` | The same for the current visitor (cached, Cloudflare-aware) |
+| Function | `honeill_vcd_client_ip()` | The visitor's IP after proxy handling |
+| Function | `honeill_vcd_resolve()` | `[ 'ip', 'cloudflare' ]`: the IP and whether the request came through Cloudflare |
+| Function | `honeill_vcd_reader()` | The open `MaxMind\Db\Reader`, or `false` (for reading extra fields, such as City data) |
+| Function | `honeill_vcd_edition()` / `_installed_edition()` | The edition asked for / the edition installed |
+| Function | `honeill_vcd_check_edition()` | Schedules a download when they differ (call from an add-on's activation and deactivation hooks) |
+| Function | `honeill_vcd_update_database()` | Download now: `true` or `WP_Error` |
+| Function | `honeill_vcd_db_age_days()` | Age of the installed database in days, or `null` |
+| Function | `honeill_vcd_eu_countries()` | The 27 EU member state codes |
+| Function | `honeill_vcd_db_path()`, `honeill_vcd_license_key()`, `honeill_vcd_account_id()` | Where the database file is; the MaxMind key and account ID in use (from `wp-config.php` or the settings). Never print the key |
+| Function | `honeill_vcd_settings_tabs()` | Settings-screen tabs, slug => label (Settings first; Diagnostics, slug `logs`, then Help, slug `help`, last) |
+| Filter | `honeill_vcd_settings_tabs` | Add a tab: `$tabs['city'] = 'City';` |
+| Action | `honeill_vcd_settings_tab_{slug}` | Render your tab's content |
+| Action | `honeill_vcd_logs_tab_after` | Add a section below the Diagnostics tab |
+| Function | `honeill_vcd_help_url( $section = '' )`, `honeill_vcd_help_steps( array )`, `honeill_vcd_help_terms( array, $code = false )`, `honeill_vcd_help_code( string )` | The Help tab's address, and the helpers its sections are built with (escaped HTML: a numbered list, a definition list, a code block) |
+| Action | `honeill_vcd_licence_check` | Runs daily: add-ons hook their own housekeeping to it |
+| Filter | `honeill_vcd_help_sections` | Add to the Help tab: sections are `start`, `settings`, `troubleshooting`, `privacy`, `developers`, `support`, each `[ 'title', 'html' ]` |
+| Filter | `honeill_vcd_log_days`, `honeill_vcd_log_max_rows`, `honeill_vcd_telemetry_metrics` | Log retention (30 days, 1,000 rows); the feature counts sent with usage statistics, when shared |
+| Constant | `HONEILL_VCD_ACCOUNT_ID`, `HONEILL_VCD_LICENSE_KEY` | Define in `wp-config.php` to keep the MaxMind details out of the database |
+| Constant | `HONEILL_VCD_VERSION` | The running version |
+| REST | `GET /wp-json/honeill-visitor-country-detection/v1/country` | `{ country, continent, in_eu }`, never cached |
+| WP-CLI | `wp honeill-country status \| update \| lookup <ip> \| log [clear]` | |
+
+### Names from before 1.10.0
+
+Until 1.10.0 every name used the full slug as its prefix. Those names still work, so a theme or add-on written for them doesn't break, and they are **deprecated**: use the `honeill_vcd_` names in new code, and move existing code across when you next touch it. They will only be removed in a major release, after every known site has moved.
+
+| Was | Now | While the old name is in use |
+|---|---|---|
+| `apply_filters( 'honeill_visitor_country_detection_country_code', '' )`, `…_continent_code`, `…_in_eu` | `honeill_vcd_country_code`, `honeill_vcd_continent_code`, `honeill_vcd_in_eu` | Answered exactly as the new one, with no notice |
+| `add_filter( 'honeill_visitor_country_detection_trusted_proxies', … )`, `…_client_ip`, `…_edition`, `…_prevent_page_cache`, `…_settings_tabs`, `…_log_days`, `…_log_max_rows`, `…_telemetry_metrics` | the same name with `honeill_vcd_` | Still run; WordPress logs a deprecation notice when `WP_DEBUG` is on |
+| `add_action( 'honeill_visitor_country_detection_settings_tab_{slug}', … )`, `…_logs_tab_after` | `honeill_vcd_settings_tab_{slug}`, `honeill_vcd_logs_tab_after` | Still run, with the same notice |
+| `honeill_visitor_country_detection_lookup()`, `_visitor()`, `_client_ip()`, `_resolve()`, `_reader()`, `_edition()`, `_installed_edition()`, `_check_edition()`, `_update_database()`, `_db_age_days()`, `_db_path()`, `_license_key()`, `_account_id()`, `_eu_countries()`, `_settings_tabs()` | the same name with `honeill_vcd_` | Still work (`_deprecated_function()` notice when `WP_DEBUG` is on) |
+| `HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID`, `…_LICENSE_KEY` in `wp-config.php` | `HONEILL_VCD_ACCOUNT_ID`, `HONEILL_VCD_LICENSE_KEY` | Still read; the new name wins if both are set |
+| `HONEILL_VISITOR_COUNTRY_DETECTION_VERSION` | `HONEILL_VCD_VERSION` | Still defined |
+
+Unchanged, because they are addresses or stored content: the settings screen (`options-general.php?page=honeill-visitor-country-detection`, screen ID `settings_page_honeill-visitor-country-detection`), the REST route, `wp honeill-country`, the text domain, and the `honeill-visitor-country-detection-…` folder in uploads.
+
+Saved options, the log table, scheduled events and user meta are moved to the new names by `includes/upgrade.php`, once per site, on the first request after updating. `tests/run.php` checks both sets of names, and `tests/upgrade.php` the move.
+
+## Naming and layout
+
+Every Honeill plugin follows the same standard (workspace `docs/wordpress-plugin-standard.md` §8):
+
+- **One prefix:** `honeill_vcd_` for functions, options, transients, cron hooks, hooks, nonce and admin-post actions and the log table; `Honeill_VCD_…` / `HONEILL_VCD_…` for classes and constants (the `wp-config.php` ones included); `honeill-vcd-` for CSS classes, HTML ids and script and style handles; `honeillVcd` for the script's localised object. Names that are URLs or stored content keep the slug or their existing form: the folder and main file, the text domain, the admin page slug and screen ID, the REST namespace, `wp honeill-country` and the database's folder in uploads.
+- **Layout:** a short main file, then prefixed functions with one file per area in `includes/`; admin CSS and JS in `assets/`; MaxMind's reader in `vendor/`. `includes/logger.php`, `includes/telemetry.php` and `includes/upgrade.php` are shared across the Honeill plugins and differ only in the prefix (and, for the upgrade, its list of names). `includes/help.php` shares its renderer; its sections are this plugin's own, and add-ons add theirs through `honeill_vcd_help_sections`.
+- **Stored names** from before the short prefix (`honeill_visitor_country_detection_…`) are moved once per site by `includes/upgrade.php`, and `uninstall.php` removes both.
+
+The file-by-file map is in [`docs/architecture.md`](docs/architecture.md).
+
+## Diagnostics
+
+Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_vcd_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_vcd_log_days` and `_log_max_rows` filters), and never contain the licence key, visitors' IP addresses or their locations (lookups are logged as "[IP address]"). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
+
+## Privacy
+
+Visitors' IP addresses are personal data. They are looked up on the site's own server and never stored or sent anywhere, to MaxMind included. Results are cached for up to 10 minutes under a salted `wp_hash()` of the IP, not a reversible MD5, and the log never contains an IP address or a location. Suggested privacy policy text is added for the site owner. The only outside connections are the database download from MaxMind, with the site's own key, and the opt-in usage statistics below.
 
 ## Usage statistics (opt-in)
 
@@ -118,15 +164,9 @@ Off by default, and nothing is sent until an administrator says yes. Then, once 
 
 Logic and Public API contract checks that don't need WordPress run with `php tests/run.php` (CI runs them too). Git is the source of truth. Releasing: bump `Version:` in the plugin header, `Stable tag:` and the changelog in `readme.txt`, push to `main`, then run `wp-release`. It pushes a signed tag, and the release workflow verifies it, runs Plugin Check and deploys to [WordPress.org](https://plugins.svn.wordpress.org/honeill-visitor-country-detection/). `vendor/` is committed on purpose, because the plugin ships the pure-PHP [maxmind-db/reader](https://github.com/maxmind/MaxMind-DB-Reader-php) library (Apache-2.0). To update it, run `composer update maxmind-db/reader` and commit `vendor/`.
 
-```
-honeill-visitor-country-detection.php   main plugin file
-includes/logger.php                     activity and error log (shared Honeill logger)
-includes/telemetry.php                  opt-in usage statistics
-uninstall.php                           removes options, schedule, log table and database (every site on multisite, and the network's shared copy)
-vendor/                                 maxmind-db/reader + Composer autoloader
-readme.txt                              WordPress.org readme (changelog lives here)
-tests/run.php                           logic checks (not shipped)
-```
+## Security
+
+Please report a vulnerability privately: see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

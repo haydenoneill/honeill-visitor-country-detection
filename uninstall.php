@@ -1,7 +1,8 @@
 <?php
 /**
  * Runs when the plugin is deleted. Removes its options, its scheduled update, its log table and
- * the downloaded database — on every site of a multisite network.
+ * the downloaded database — on every site of a multisite network, plus the network's shared
+ * licence and database when it was network-activated.
  * (Country lookups live in the object cache, admin notices are 1-minute transients — both expire on their own.)
  */
 
@@ -9,11 +10,14 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 
-function honeill_visitor_country_detection_uninstall_site()
+function honeill_visitor_country_detection_uninstall_site($folder = null)
 {
+    $network = $folder !== null; // the network's shared folder, under the main site's uploads
     $uploads = wp_upload_dir(null, false);
-    $folders = array('honeill-visitor-country-detection');
-    $folder = (string) get_option('honeill_visitor_country_detection_folder', '');
+    $folders = $network ? array() : array('honeill-visitor-country-detection');
+    if (!$network) {
+        $folder = (string) get_option('honeill_visitor_country_detection_folder', '');
+    }
 
     // Only ever touch folders whose names this plugin itself creates.
     if (preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', $folder)) {
@@ -37,6 +41,9 @@ function honeill_visitor_country_detection_uninstall_site()
         }
         @rmdir($dir); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions -- folder may be non-empty/already gone; failure is harmless
     }
+    if ($network) {
+        return;
+    }
 
     // If this site opted in to usage statistics, ask for its data to be erased.
     $install_id = (string) get_option('honeill_visitor_country_detection_install_id', '');
@@ -59,7 +66,7 @@ function honeill_visitor_country_detection_uninstall_site()
     delete_option('honeill_visitor_country_detection_telemetry_forget');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_telemetry_forget');
 
-    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db', 'build_epoch', 'no_page_cache') as $option) {
+    foreach (array('license_key', 'account_id', 'last_updated', 'last_error', 'folder', 'file', 'version', 'telemetry', 'install_id', 'log_level', 'log_db', 'build_epoch', 'no_page_cache', 'network', 'edition') as $option) {
         delete_option('honeill_visitor_country_detection_' . $option);
     }
     delete_transient('honeill_visitor_country_detection_switch_tried');
@@ -87,6 +94,12 @@ if (is_multisite()) {
         switch_to_blog((int) $honeill_visitor_country_detection_site_id);
         honeill_visitor_country_detection_uninstall_site();
         restore_current_blog();
+    }
+    switch_to_blog(get_main_site_id());
+    honeill_visitor_country_detection_uninstall_site((string) get_site_option('honeill_visitor_country_detection_folder', ''));
+    restore_current_blog();
+    foreach (array('license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition') as $honeill_visitor_country_detection_option) {
+        delete_site_option('honeill_visitor_country_detection_' . $honeill_visitor_country_detection_option);
     }
 } else {
     honeill_visitor_country_detection_uninstall_site();

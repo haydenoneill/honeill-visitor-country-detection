@@ -41,7 +41,7 @@ final class Fake_WPDB
 }
 final class WP_REST_Server { const READABLE = "GET"; }
 $GLOBALS['wpdb'] = new Fake_WPDB();
-$GLOBALS['options']['honeill_visitor_country_detection_log_db'] = '1'; // table "exists": no dbDelta in tests
+$GLOBALS['options']['honeill_vcd_log_db'] = '1'; // table "exists": no dbDelta in tests
 function sanitize_text_field($s) { return trim(strip_tags((string) $s)); }
 function wp_unslash($s) { return $s; }
 function get_option($k, $d = false) { return $GLOBALS['options'][$k] ?? $d; }
@@ -85,20 +85,28 @@ function wp_hash($s) { return hash('sha256', 'salt' . $s); }
 
 function wp_rand($min, $max) { return $GLOBALS['rand'] ?? 1; }
 
-final class Honeill_Visitor_Country_Detection_Telemetry
+final class Honeill_VCD_Telemetry
 {
     public static function boot(...$a) {}
     public static function shares_counts() { return $GLOBALS['shares_counts'] ?? false; }
 }
 
-$source = file_get_contents(__DIR__ . '/../honeill-visitor-country-detection.php');
+function apply_filters_deprecated($hook, $args, $version, $replacement = '') { if (empty($GLOBALS['filters'][$hook])) { return $args[0]; } $GLOBALS['deprecated'][] = $hook; return apply_filters($hook, ...$args); }
+function do_action_deprecated($hook, $args, $version, $replacement = '') { $GLOBALS['deprecated'][] = $hook; }
+function _deprecated_function($function, $version, $replacement = '') { $GLOBALS['deprecated'][] = $function; }
+
+// The main file is run from here with the stand-in telemetry class above, so its own isn't loaded.
+$main = dirname(__DIR__) . '/honeill-visitor-country-detection.php';
+$source = (string) file_get_contents($main);
+// Already on the running version: the one-time upgrade is checked on its own in tests/upgrade.php
+$GLOBALS['options']['honeill_vcd_version'] = preg_match('/^ \* Version: (\S+)$/m', $source, $m) ? $m[1] : '';
 $source = str_replace("require_once __DIR__ . '/includes/telemetry.php';", '', $source);
-$source = str_replace("require_once __DIR__ . '/includes/logger.php';", "require_once '" . dirname(__DIR__) . "/includes/logger.php';", $source);
+$source = str_replace(array('__DIR__', '__FILE__'), array(var_export(dirname(__DIR__), true), var_export($main, true)), $source);
 eval('?>' . $source);
 
 // resolve_with() below runs this file again in a child process with a given $_SERVER.
 if (defined('HONEILL_RESOLVE_ONLY')) {
-    echo json_encode(honeill_visitor_country_detection_resolve());
+    echo json_encode(honeill_vcd_resolve());
     exit;
 }
 
@@ -114,17 +122,32 @@ function check(string $name, $actual, $expected): void
     echo "FAIL {$name}\n     expected: " . var_export($expected, true) . "\n     actual:   " . var_export($actual, true) . "\n";
 }
 
+// --- Names from before 1.10.0 (includes/deprecated.php): live themes use them, so they keep working. ---
+foreach (array('country_code', 'continent_code', 'in_eu') as $hook) {
+    check("the old filter honeill_visitor_country_detection_{$hook} gets the same answer", apply_filters('honeill_visitor_country_detection_' . $hook, 'x'), apply_filters('honeill_vcd_' . $hook, 'x'));
+}
+$GLOBALS['deprecated'] = array();
+check('old functions return what the new ones do', array(honeill_visitor_country_detection_lookup('nope'), honeill_visitor_country_detection_eu_countries(), honeill_visitor_country_detection_db_path(), honeill_visitor_country_detection_license_key(), honeill_visitor_country_detection_edition()), array(honeill_vcd_lookup('nope'), honeill_vcd_eu_countries(), honeill_vcd_db_path(), honeill_vcd_license_key(), honeill_vcd_edition()));
+check('and tell developers they are deprecated', $GLOBALS['deprecated'], array('honeill_visitor_country_detection_lookup', 'honeill_visitor_country_detection_eu_countries', 'honeill_visitor_country_detection_db_path', 'honeill_visitor_country_detection_license_key', 'honeill_visitor_country_detection_edition'));
+add_filter('honeill_visitor_country_detection_edition', function () { return 'GeoLite2-City'; });
+check('an add-on still attached to the old edition filter is heard', honeill_vcd_edition(), 'GeoLite2-City');
+remove_all_filters('honeill_visitor_country_detection_edition');
+add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; return $tabs; });
+check('and one still attached to the old tabs filter gets its tab', array_keys(honeill_vcd_settings_tabs()), array('settings', 'city', 'logs', 'help'));
+remove_all_filters('honeill_visitor_country_detection_settings_tabs');
+check('the old version constant is still defined', HONEILL_VISITOR_COUNTRY_DETECTION_VERSION, HONEILL_VCD_VERSION);
+
 // --- CIDR matching. ---------------------------------------------------------------------------
-$cf = honeill_visitor_country_detection_cloudflare_ranges();
-check('Cloudflare IPv4 edge address matches', honeill_visitor_country_detection_ip_in_ranges('104.16.1.1', $cf), true);
-check('Cloudflare IPv6 edge address matches', honeill_visitor_country_detection_ip_in_ranges('2606:4700::1', $cf), true);
-check('an ordinary address does not', honeill_visitor_country_detection_ip_in_ranges('81.2.69.160', $cf), false);
-check('a /20 boundary is exact', array(honeill_visitor_country_detection_ip_in_ranges('173.245.63.255', array('173.245.48.0/20')), honeill_visitor_country_detection_ip_in_ranges('173.245.64.0', array('173.245.48.0/20'))), array(true, false));
-check('a malformed prefix never matches everything', honeill_visitor_country_detection_ip_in_ranges('8.8.8.8', array('0.0.0.0/abc', '0.0.0.0/99')), false);
+$cf = honeill_vcd_cloudflare_ranges();
+check('Cloudflare IPv4 edge address matches', honeill_vcd_ip_in_ranges('104.16.1.1', $cf), true);
+check('Cloudflare IPv6 edge address matches', honeill_vcd_ip_in_ranges('2606:4700::1', $cf), true);
+check('an ordinary address does not', honeill_vcd_ip_in_ranges('81.2.69.160', $cf), false);
+check('a /20 boundary is exact', array(honeill_vcd_ip_in_ranges('173.245.63.255', array('173.245.48.0/20')), honeill_vcd_ip_in_ranges('173.245.64.0', array('173.245.48.0/20'))), array(true, false));
+check('a malformed prefix never matches everything', honeill_vcd_ip_in_ranges('8.8.8.8', array('0.0.0.0/abc', '0.0.0.0/99')), false);
 
 // --- X-Forwarded-For entries with ports. --------------------------------------------------------
-check('IPv4 with port', honeill_visitor_country_detection_normalise_hop(' 203.0.113.7:51234 '), '203.0.113.7');
-check('bracketed IPv6 with port', honeill_visitor_country_detection_normalise_hop('[2001:db8::1]:443'), '2001:db8::1');
+check('IPv4 with port', honeill_vcd_normalise_hop(' 203.0.113.7:51234 '), '203.0.113.7');
+check('bracketed IPv6 with port', honeill_vcd_normalise_hop('[2001:db8::1]:443'), '2001:db8::1');
 
 // --- Who is really connecting (each case runs in a fresh process, as resolve() caches per request). -
 function resolve_with(array $server): array
@@ -150,7 +173,7 @@ function extract_from(string $bytes): string
     $archive = tempnam(sys_get_temp_dir(), 'vcd');
     $dest = $archive . '.mmdb';
     file_put_contents($archive, $bytes);
-    $ok = honeill_visitor_country_detection_extract_mmdb($archive, $dest);
+    $ok = honeill_vcd_extract_mmdb($archive, $dest);
     $out = $ok ? (string) file_get_contents($dest) : '';
     @unlink($archive);
     @unlink($dest);
@@ -164,63 +187,63 @@ check('not gzip at all', extract_from('<html>Unauthorized</html>'), '');
 check('a truncated archive is rejected', extract_from(substr(gzencode($tar), 0, 200000)), '');
 
 // --- EU membership and database age. ------------------------------------------------------------
-check('27 EU member states', count(honeill_visitor_country_detection_eu_countries()), 27);
-check('the UK is not in the EU, Ireland is', array(in_array('GB', honeill_visitor_country_detection_eu_countries(), true), in_array('IE', honeill_visitor_country_detection_eu_countries(), true)), array(false, true));
+check('27 EU member states', count(honeill_vcd_eu_countries()), 27);
+check('the UK is not in the EU, Ireland is', array(in_array('GB', honeill_vcd_eu_countries(), true), in_array('IE', honeill_vcd_eu_countries(), true)), array(false, true));
 
 $dir = sys_get_temp_dir() . '/honeill-vcd-test/honeill-visitor-country-detection';
 @mkdir($dir, 0777, true);
 $db = $dir . '/GeoLite2-Country.mmdb';
 file_put_contents($db, 'x');
 touch($db, time() - 31 * DAY_IN_SECONDS);
-check('database age in days', honeill_visitor_country_detection_db_age_days(), 31);
-check('a database past 30 days is not used', honeill_visitor_country_detection_reader(), false);
+check('database age in days', honeill_vcd_db_age_days(), 31);
+check('a database past 30 days is not used', honeill_vcd_reader(), false);
 unlink($db);
-check('no database, no age', honeill_visitor_country_detection_db_age_days(), null);
+check('no database, no age', honeill_vcd_db_age_days(), null);
 
 // --- A value from an earlier filter is kept. -----------------------------------------------------
-check('an earlier filter\'s country wins', honeill_visitor_country_detection_detect_country('FR'), 'FR');
+check('an earlier filter\'s country wins', honeill_vcd_detect_country('FR'), 'FR');
 
 // --- Edition (Country or City). -----------------------------------------------------------------
-check('the default edition is Country', honeill_visitor_country_detection_edition(), 'GeoLite2-Country');
-add_filter('honeill_visitor_country_detection_edition', function () { return 'GeoLite2-ASN'; });
-check('an unknown edition falls back to Country', honeill_visitor_country_detection_edition(), 'GeoLite2-Country');
-remove_all_filters('honeill_visitor_country_detection_edition');
-add_filter('honeill_visitor_country_detection_edition', function () { return 'GeoLite2-City'; });
-check('an add-on can ask for City', honeill_visitor_country_detection_edition(), 'GeoLite2-City');
+check('the default edition is Country', honeill_vcd_edition(), 'GeoLite2-Country');
+add_filter('honeill_vcd_edition', function () { return 'GeoLite2-ASN'; });
+check('an unknown edition falls back to Country', honeill_vcd_edition(), 'GeoLite2-Country');
+remove_all_filters('honeill_vcd_edition');
+add_filter('honeill_vcd_edition', function () { return 'GeoLite2-City'; });
+check('an add-on can ask for City', honeill_vcd_edition(), 'GeoLite2-City');
 
-$GLOBALS['options']['honeill_visitor_country_detection_file'] = 'GeoLite2-Country-abcdefghij0123456789.mmdb';
-check('a 1.5.x file name reads as Country', honeill_visitor_country_detection_installed_edition(), 'GeoLite2-Country');
-$GLOBALS['options']['honeill_visitor_country_detection_file'] = 'GeoLite2-City-abcdefghij0123456789.mmdb';
-check('a City file name reads as City', honeill_visitor_country_detection_installed_edition(), 'GeoLite2-City');
-check('the City file is the one used', basename(honeill_visitor_country_detection_db_path()), 'GeoLite2-City-abcdefghij0123456789.mmdb');
-$GLOBALS['options']['honeill_visitor_country_detection_file'] = '../../evil.mmdb';
-check('an unexpected file name is never used', basename(honeill_visitor_country_detection_db_path()), 'GeoLite2-Country.mmdb');
+$GLOBALS['options']['honeill_vcd_file'] = 'GeoLite2-Country-abcdefghij0123456789.mmdb';
+check('a 1.5.x file name reads as Country', honeill_vcd_installed_edition(), 'GeoLite2-Country');
+$GLOBALS['options']['honeill_vcd_file'] = 'GeoLite2-City-abcdefghij0123456789.mmdb';
+check('a City file name reads as City', honeill_vcd_installed_edition(), 'GeoLite2-City');
+check('the City file is the one used', basename(honeill_vcd_db_path()), 'GeoLite2-City-abcdefghij0123456789.mmdb');
+$GLOBALS['options']['honeill_vcd_file'] = '../../evil.mmdb';
+check('an unexpected file name is never used', basename(honeill_vcd_db_path()), 'GeoLite2-Country.mmdb');
 
 // Switching: Country installed, City wanted -> one background download, and no second within the hour.
-$GLOBALS['options']['honeill_visitor_country_detection_file'] = 'GeoLite2-Country-abcdefghij0123456789.mmdb';
-$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'KEY123';
+$GLOBALS['options']['honeill_vcd_file'] = 'GeoLite2-Country-abcdefghij0123456789.mmdb';
+$GLOBALS['options']['honeill_vcd_license_key'] = 'KEY123';
 file_put_contents($dir . '/GeoLite2-Country-abcdefghij0123456789.mmdb', 'x');
-honeill_visitor_country_detection_check_edition();
-check('a switch is scheduled straight away', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), true);
-unset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']);
-honeill_visitor_country_detection_check_edition();
-check('a failed switch isn\'t retried within the hour', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), false);
-remove_all_filters('honeill_visitor_country_detection_edition');
+honeill_vcd_check_edition();
+check('a switch is scheduled straight away', isset($GLOBALS['scheduled']['honeill_vcd_switch']), true);
+unset($GLOBALS['scheduled']['honeill_vcd_switch']);
+honeill_vcd_check_edition();
+check('a failed switch isn\'t retried within the hour', isset($GLOBALS['scheduled']['honeill_vcd_switch']), false);
+remove_all_filters('honeill_vcd_edition');
 $GLOBALS['transients'] = array();
-honeill_visitor_country_detection_check_edition();
-check('nothing is scheduled when the edition already matches', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), false);
+honeill_vcd_check_edition();
+check('nothing is scheduled when the edition already matches', isset($GLOBALS['scheduled']['honeill_vcd_switch']), false);
 unlink($dir . '/GeoLite2-Country-abcdefghij0123456789.mmdb');
-honeill_visitor_country_detection_check_edition();
-check('a key with no database installed schedules a download', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), true);
-unset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']);
+honeill_vcd_check_edition();
+check('a key with no database installed schedules a download', isset($GLOBALS['scheduled']['honeill_vcd_switch']), true);
+unset($GLOBALS['scheduled']['honeill_vcd_switch']);
 $GLOBALS['transients'] = array();
 
 // --- Logger. ----------------------------------------------------------------------------------------
-$L = 'Honeill_Visitor_Country_Detection_Logger';
+$L = 'Honeill_VCD_Logger';
 check('default level is errors and warnings', $L::level(), $L::WARNING);
 $GLOBALS['wpdb']->rows = array();
 $L::info('x', 'not recorded at the default level');
-$L::warning('honeill_visitor_country_detection_http', 'MaxMind failed for key KEY123', array('ip' => '81.2.69.160', 'license_key' => 'KEY123', 'nested' => array('authorization' => 'Basic abc')));
+$L::warning('honeill_vcd_http', 'MaxMind failed for key KEY123', array('ip' => '81.2.69.160', 'license_key' => 'KEY123', 'nested' => array('authorization' => 'Basic abc')));
 check('only entries at or above the level are written', count($GLOBALS['wpdb']->rows), 1);
 $row = $GLOBALS['wpdb']->rows[0];
 check('the plugin prefix is dropped from codes', $row['code'], 'http');
@@ -230,7 +253,7 @@ check('credential keys are redacted, even nested', array($ctx['license_key'], $c
 check('IP addresses are never stored, not even scrambled', $ctx['ip'] === '[IP address]' && strpos($row['context'], '81.2.69.160') === false, true);
 $L::set_level($L::DEBUG);
 check('debug can be switched on', $L::level(), $L::DEBUG);
-$GLOBALS['options']['honeill_visitor_country_detection_log_level']['until'] = time() - 1;
+$GLOBALS['options']['honeill_vcd_log_level']['until'] = time() - 1;
 check('debug switches itself off after its time is up', $L::level(), $L::WARNING);
 $L::set_level($L::OFF);
 $GLOBALS['wpdb']->rows = array();
@@ -238,51 +261,56 @@ $L::error('x', 'nothing at all when off');
 check('off means off', count($GLOBALS['wpdb']->rows), 0);
 
 // --- Caching: "unknown" because no database is installed must not be cached. ------------------------
-add_filter('honeill_visitor_country_detection_client_ip', function () { return '81.2.69.160'; });
+add_filter('honeill_vcd_client_ip', function () { return '81.2.69.160'; });
 $GLOBALS['cache_sets'] = 0;
-check('with no database, the visitor is unknown', honeill_visitor_country_detection_visitor(), array('country' => '', 'continent' => '', 'in_eu' => false));
+check('with no database, the visitor is unknown', honeill_vcd_visitor(), array('country' => '', 'continent' => '', 'in_eu' => false));
 check('and that unknown result is not cached', $GLOBALS['cache_sets'], 0);
-remove_all_filters('honeill_visitor_country_detection_client_ip');
+remove_all_filters('honeill_vcd_client_ip');
 
 // --- Public API contract: themes and the City add-on depend on these; never rename or remove. -------
-foreach (array('lookup', 'visitor', 'client_ip', 'resolve', 'reader', 'edition', 'installed_edition', 'check_edition', 'update_database', 'db_age_days', 'eu_countries', 'settings_tabs') as $fn) {
-    check("public function honeill_visitor_country_detection_{$fn}() exists", function_exists('honeill_visitor_country_detection_' . $fn), true);
+foreach (array('lookup', 'visitor', 'client_ip', 'resolve', 'reader', 'edition', 'installed_edition', 'check_edition', 'update_database', 'db_age_days', 'db_path', 'license_key', 'account_id', 'eu_countries', 'settings_tabs') as $fn) {
+    check("public function honeill_vcd_{$fn}() exists", function_exists('honeill_vcd_' . $fn), true);
+    check("the name it had before 1.10.0, honeill_visitor_country_detection_{$fn}(), still exists", function_exists('honeill_visitor_country_detection_' . $fn), true);
+}
+foreach (array('help_url', 'help_steps', 'help_terms', 'help_code') as $fn) {
+    check("add-on helper honeill_vcd_{$fn}() exists", function_exists('honeill_vcd_' . $fn), true);
 }
 foreach (array('country_code', 'continent_code', 'in_eu') as $hook) {
-    check("filter honeill_visitor_country_detection_{$hook} is answered", !empty($GLOBALS['filters']['honeill_visitor_country_detection_' . $hook]), true);
+    check("filter honeill_vcd_{$hook} is answered", !empty($GLOBALS['filters']['honeill_vcd_' . $hook]), true);
 }
-check('lookup() returns exactly country, continent, in_eu', array_keys(honeill_visitor_country_detection_lookup('81.2.69.160')), array('country', 'continent', 'in_eu'));
-check('lookup() of an invalid address is empty, not an error', honeill_visitor_country_detection_lookup('nope'), array('country' => '', 'continent' => '', 'in_eu' => false));
-honeill_visitor_country_detection_register_rest();
+check('lookup() returns exactly country, continent, in_eu', array_keys(honeill_vcd_lookup('81.2.69.160')), array('country', 'continent', 'in_eu'));
+check('lookup() of an invalid address is empty, not an error', honeill_vcd_lookup('nope'), array('country' => '', 'continent' => '', 'in_eu' => false));
+
+honeill_vcd_register_rest();
 check('REST route /country is unchanged', in_array('honeill-visitor-country-detection/v1/country', $GLOBALS['routes'], true), true);
 
 // --- Settings tabs for add-ons. ----------------------------------------------------------------------
-check('default tabs', array_keys(honeill_visitor_country_detection_settings_tabs()), array('settings', 'logs'));
-add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; $tabs['logs'] = 'Hijack'; $tabs['Bad Slug!'] = 'X'; return $tabs; });
-check('an add-on tab sits between Settings and Diagnostics; built-ins can\'t be replaced', honeill_visitor_country_detection_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Diagnostics'));
-remove_all_filters('honeill_visitor_country_detection_settings_tabs');
+check('default tabs: Settings first, Diagnostics then Help last', array_keys(honeill_vcd_settings_tabs()), array('settings', 'logs', 'help'));
+add_filter('honeill_vcd_settings_tabs', function ($tabs) { $tabs['city'] = 'City'; $tabs['logs'] = 'Hijack'; $tabs['help'] = 'Hijack'; $tabs['Bad Slug!'] = 'X'; return $tabs; });
+check('an add-on tab sits between Settings and Diagnostics; built-ins can\'t be replaced', honeill_vcd_settings_tabs(), array('settings' => 'Settings', 'city' => 'City', 'badslug' => 'X', 'logs' => 'Diagnostics', 'help' => 'Help'));
+remove_all_filters('honeill_vcd_settings_tabs');
 
 // --- Feature counts (only with the separate yes; sampled). -------------------------------------
-unset($GLOBALS['options']['honeill_visitor_country_detection_lookups']);
+unset($GLOBALS['options']['honeill_vcd_lookups']);
 $GLOBALS['shares_counts'] = false;
-honeill_visitor_country_detection_count_lookup();
-check('nothing is counted unless the site shares feature counts', get_option('honeill_visitor_country_detection_lookups', 'none'), 'none');
+honeill_vcd_count_lookup();
+check('nothing is counted unless the site shares feature counts', get_option('honeill_vcd_lookups', 'none'), 'none');
 $GLOBALS['shares_counts'] = true;
 $GLOBALS['rand'] = 7;
-honeill_visitor_country_detection_count_lookup();
-check('unsampled lookups write nothing', get_option('honeill_visitor_country_detection_lookups', 'none'), 'none');
+honeill_vcd_count_lookup();
+check('unsampled lookups write nothing', get_option('honeill_vcd_lookups', 'none'), 'none');
 $GLOBALS['rand'] = 1;
-honeill_visitor_country_detection_count_lookup();
-honeill_visitor_country_detection_count_lookup();
-check('a sampled lookup adds 20 to today', get_option('honeill_visitor_country_detection_lookups'), array(gmdate('Ymd') => 40));
+honeill_vcd_count_lookup();
+honeill_vcd_count_lookup();
+check('a sampled lookup adds 20 to today', get_option('honeill_vcd_lookups'), array(gmdate('Ymd') => 40));
 $old = array();
 for ($d = 12; $d >= 1; $d--) {
     $old[gmdate('Ymd', time() - $d * DAY_IN_SECONDS)] = 100;
 }
-$GLOBALS['options']['honeill_visitor_country_detection_lookups'] = $old;
-honeill_visitor_country_detection_count_lookup();
-check('only the last 8 days are kept', count(get_option('honeill_visitor_country_detection_lookups')), 8);
-$m = honeill_visitor_country_detection_telemetry_metrics(array());
+$GLOBALS['options']['honeill_vcd_lookups'] = $old;
+honeill_vcd_count_lookup();
+check('only the last 8 days are kept', count(get_option('honeill_vcd_lookups')), 8);
+$m = honeill_vcd_telemetry_metrics(array());
 check('the weekly figure covers the last 7 days only', $m['lookups_7d'], 6 * 100 + 20);
 check('metrics name only the agreed keys', array_keys($m), array('edition', 'source', 'lookups_7d', 'database_age_days'));
 unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
@@ -290,78 +318,89 @@ unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
 // --- 1.9.0: downloads are checked against MaxMind's SHA-256 (#15). --------------------------------------
 $tmp = sys_get_temp_dir() . '/honeill-vcd-test/sum.tmp';
 $sum = hash('sha256', 'archive');
-$GLOBALS['options']['honeill_visitor_country_detection_account_id'] = '123456';
+$GLOBALS['options']['honeill_vcd_account_id'] = '123456';
 $GLOBALS['http'] = array(array(302, '', 'https://storage.example/x'), array(200, $sum . '  GeoLite2-Country_20261211.tar.gz' . "\n"));
-check('MaxMind\'s checksum is read from its .sha256 file', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp), $sum);
+check('MaxMind\'s checksum is read from its .sha256 file', honeill_vcd_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp), $sum);
 check('the checksum file is asked for with the tar.gz.sha256 suffix', strpos($GLOBALS['requests'][0], 'suffix=tar.gz.sha256') !== false, true);
 check('and the temporary file is removed', file_exists($tmp), false);
 $GLOBALS['http'] = array(array(302, '', 'https://storage.example/x'), array(200, '<html>nope</html>'));
-check('an unreadable checksum is an error', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_visitor_country_detection_checksum');
+check('an unreadable checksum is an error', honeill_vcd_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_vcd_checksum');
 $GLOBALS['http'] = array(array(429, ''));
-check('MaxMind\'s download limit has its own message', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_visitor_country_detection_limit');
+check('MaxMind\'s download limit has its own message', honeill_vcd_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_vcd_limit');
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
-$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'KEY123';
-unset($GLOBALS['options']['honeill_visitor_country_detection_folder'], $GLOBALS['options']['honeill_visitor_country_detection_file']);
-honeill_visitor_country_detection_migrate_dir();
-$store = honeill_visitor_country_detection_dir();
+$GLOBALS['options']['honeill_vcd_license_key'] = 'KEY123';
+unset($GLOBALS['options']['honeill_vcd_folder'], $GLOBALS['options']['honeill_vcd_file']);
+honeill_vcd_migrate_dir();
+$store = honeill_vcd_dir();
 @mkdir($store, 0777, true);
-file_put_contents(honeill_visitor_country_detection_db_path(), 'the current database');
+file_put_contents(honeill_vcd_db_path(), 'the current database');
 $archive = gzencode(tar_entry('GeoLite2-Country_20261211/GeoLite2-Country.mmdb', 'not a real database') . str_repeat("\0", 1024));
 $ok = hash('sha256', $archive);
 $GLOBALS['http'] = array(array(302, '', 'https://s/1'), array(200, str_repeat('0', 64)), array(302, '', 'https://s/2'), array(200, $archive), array(302, '', 'https://s/3'), array(200, str_repeat('0', 64)));
-$result = honeill_visitor_country_detection_download_database();
-check('an archive that doesn\'t match the checksum is rejected', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_visitor_country_detection_checksum');
-check('the current database is kept', file_get_contents(honeill_visitor_country_detection_db_path()), 'the current database');
+$result = honeill_vcd_download_database();
+check('an archive that doesn\'t match the checksum is rejected', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_vcd_checksum');
+check('the current database is kept', file_get_contents(honeill_vcd_db_path()), 'the current database');
 check('nothing is left behind', glob($store . '/*.tmp'), array());
 $GLOBALS['http'] = array(array(302, '', 'https://s/1'), array(200, str_repeat('0', 64)), array(302, '', 'https://s/2'), array(200, $archive), array(302, '', 'https://s/3'), array(200, $ok . '  x.tar.gz'));
-$result = honeill_visitor_country_detection_download_database();
-check('a new release between the two requests is checked against its own checksum', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_visitor_country_detection_invalid');
-check('a matching archive still has to be a real database', file_get_contents(honeill_visitor_country_detection_db_path()), 'the current database');
-honeill_visitor_country_detection_delete_files($store);
+$result = honeill_vcd_download_database();
+check('a new release between the two requests is checked against its own checksum', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_vcd_invalid');
+check('a matching archive still has to be a real database', file_get_contents(honeill_vcd_db_path()), 'the current database');
+honeill_vcd_delete_files($store);
 
 // --- 1.9.0: one database per network when network-activated (#14). ------------------------------------
 $GLOBALS['multisite'] = true;
-check('activated per site on a network, each site keeps its own settings', honeill_visitor_country_detection_network_wide(), false);
+check('activated per site on a network, each site keeps its own settings', honeill_vcd_network_wide(), false);
 $self = substr((string) key(array_filter($GLOBALS['filters'], function ($hook) { return strpos($hook, 'plugin_action_links_') === 0; }, ARRAY_FILTER_USE_KEY)), strlen('plugin_action_links_')); // the plugin's own basename
 $GLOBALS['site_options']['active_sitewide_plugins'] = array($self => time());
-check('network-activated, the licence and database are shared', honeill_visitor_country_detection_network_wide(), true);
-check('and changing them needs a network administrator', honeill_visitor_country_detection_licence_cap(), 'manage_network_options');
-$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'MAINKEY';
-$GLOBALS['options']['honeill_visitor_country_detection_folder'] = 'honeill-visitor-country-detection-abcdefghij0123456789';
-honeill_visitor_country_detection_network_cleanup();
-check('the main site\'s own licence becomes the network\'s', array(honeill_visitor_country_detection_license_key(), get_option('honeill_visitor_country_detection_license_key', 'gone')), array('MAINKEY', 'gone'));
-check('and its database folder too, so nothing is downloaded again', basename(honeill_visitor_country_detection_dir()), 'honeill-visitor-country-detection-abcdefghij0123456789');
-$main_dir = honeill_visitor_country_detection_dir();
+check('network-activated, the licence and database are shared', honeill_vcd_network_wide(), true);
+check('and changing them needs a network administrator', honeill_vcd_licence_cap(), 'manage_network_options');
+$GLOBALS['options']['honeill_vcd_license_key'] = 'MAINKEY';
+$GLOBALS['options']['honeill_vcd_folder'] = 'honeill-visitor-country-detection-abcdefghij0123456789';
+honeill_vcd_network_cleanup();
+check('the main site\'s own licence becomes the network\'s', array(honeill_vcd_license_key(), get_option('honeill_vcd_license_key', 'gone')), array('MAINKEY', 'gone'));
+check('and its database folder too, so nothing is downloaded again', basename(honeill_vcd_dir()), 'honeill-visitor-country-detection-abcdefghij0123456789');
+$main_dir = honeill_vcd_dir();
 switch_to_blog(2);
-$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'SITE2KEY';
-$GLOBALS['options']['honeill_visitor_country_detection_folder'] = 'honeill-visitor-country-detection-zzzzzzzzzz0123456789';
+$GLOBALS['options']['honeill_vcd_license_key'] = 'SITE2KEY';
+$GLOBALS['options']['honeill_vcd_folder'] = 'honeill-visitor-country-detection-zzzzzzzzzz0123456789';
 $own_dir = sys_get_temp_dir() . '/honeill-vcd-test/sites/2/honeill-visitor-country-detection-zzzzzzzzzz0123456789';
 @mkdir($own_dir, 0777, true);
 file_put_contents($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb', 'x');
-$GLOBALS['scheduled']['honeill_visitor_country_detection_refresh'] = time();
-unset($GLOBALS['options']['honeill_visitor_country_detection_network']);
-honeill_visitor_country_detection_network_cleanup();
+$GLOBALS['scheduled']['honeill_vcd_refresh'] = time();
+unset($GLOBALS['options']['honeill_vcd_network']);
+honeill_vcd_network_cleanup();
 check('another site\'s own copy is deleted', file_exists($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb'), false);
-check('its own key and schedule go', array(get_option('honeill_visitor_country_detection_license_key', 'gone'), isset($GLOBALS['scheduled']['honeill_visitor_country_detection_refresh'])), array('gone', false));
-check('every site uses the main site\'s folder', honeill_visitor_country_detection_dir(), $main_dir);
-check('and the main site\'s edition', honeill_visitor_country_detection_edition(), 'GeoLite2-Country');
-honeill_visitor_country_detection_maybe_schedule();
-check('only the main site schedules updates', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_refresh']), false);
+check('its own key and schedule go', array(get_option('honeill_vcd_license_key', 'gone'), isset($GLOBALS['scheduled']['honeill_vcd_refresh'])), array('gone', false));
+check('every site uses the main site\'s folder', honeill_vcd_dir(), $main_dir);
+check('and the main site\'s edition', honeill_vcd_edition(), 'GeoLite2-Country');
+honeill_vcd_maybe_schedule();
+check('only the main site schedules updates', isset($GLOBALS['scheduled']['honeill_vcd_refresh']), false);
 restore_current_blog();
 unset($GLOBALS['multisite'], $GLOBALS['site_options']);
-$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'KEY123';
+$GLOBALS['options']['honeill_vcd_license_key'] = 'KEY123';
 
 // --- 1.8.0: keys, page caching. ----------------------------------------------------------------------
-check('a MaxMind licence key is accepted', honeill_visitor_country_detection_valid_key('abcDEF_1234567890abcdefGHIJ_klmnopqrstuv'), true);
-check('an older 16-character key is accepted', honeill_visitor_country_detection_valid_key('A1b2C3d4E5f6G7h8'), true);
-check('an empty field keeps the saved key', honeill_visitor_country_detection_valid_key(''), true);
-check('a typical password is refused', honeill_visitor_country_detection_valid_key('Summer!2024#pass'), false);
-check('a short word is refused', honeill_visitor_country_detection_valid_key('admin'), false);
-check('page caching is left alone by default', honeill_visitor_country_detection_prevents_page_cache(), false);
-$GLOBALS['options']['honeill_visitor_country_detection_no_page_cache'] = '1';
-check('the page-cache setting can be turned on', honeill_visitor_country_detection_prevents_page_cache(), true);
-unset($GLOBALS['options']['honeill_visitor_country_detection_no_page_cache']);
+check('a MaxMind licence key is accepted', honeill_vcd_valid_key('abcDEF_1234567890abcdefGHIJ_klmnopqrstuv'), true);
+check('an older 16-character key is accepted', honeill_vcd_valid_key('A1b2C3d4E5f6G7h8'), true);
+check('an empty field keeps the saved key', honeill_vcd_valid_key(''), true);
+check('a typical password is refused', honeill_vcd_valid_key('Summer!2024#pass'), false);
+check('a short word is refused', honeill_vcd_valid_key('admin'), false);
+check('page caching is left alone by default', honeill_vcd_prevents_page_cache(), false);
+$GLOBALS['options']['honeill_vcd_no_page_cache'] = '1';
+check('the page-cache setting can be turned on', honeill_vcd_prevents_page_cache(), true);
+unset($GLOBALS['options']['honeill_vcd_no_page_cache']);
+
+// --- wp-config constants (last: a constant can't be taken back). --------------------------------------
+check('wp-config constants: nothing set means nothing found', honeill_vcd_config('LICENSE_KEY'), '');
+define('HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID', '12 34');
+check('wp-config constants: the name used before 1.10.0 still works', honeill_vcd_account_id(), '1234');
+define('HONEILL_VCD_ACCOUNT_ID', '5678');
+check('wp-config constants: the new name wins', honeill_vcd_account_id(), '5678');
+
+// The one-time upgrade has its own stand-ins, so it runs in its own process
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
+$failures += $upgrade_failed ? 1 : 0;
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

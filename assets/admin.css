@@ -1,0 +1,104 @@
+/* Honeill Visitor Country Detection: the settings screen. Add-on tabs on the same screen can use these too. */
+.honeill-vcd-actions,
+.honeill-vcd-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 16px;
+}
+
+.honeill-vcd-actions form,
+.honeill-vcd-inline form {
+    display: inline;
+    margin: 0;
+}
+
+.honeill-vcd-actions .submit,
+.honeill-vcd-inline .submit {
+    margin: 0;
+    padding: 0;
+}
+
+.honeill-vcd-section {
+    margin-top: 28px;
+}
+
+.honeill-vcd-status {
+    max-width: 640px;
+}
+
+.honeill-vcd-status th {
+    width: 200px;
+}
+
+.honeill-vcd-busy {
+    margin: 0 0 16px;
+    font-weight: 600;
+}
+
+.honeill-vcd-busy:empty {
+    margin: 0;
+}
+
+.honeill-vcd-log-context {
+    white-space: pre-wrap;
+}
+
+/* Help tab: the same rules in every Honeill plugin apart from the prefix. */
+.honeill-vcd-help {
+    max-width: 52rem;
+}
+
+.honeill-vcd-help__nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    margin: 12px 0 0;
+}
+
+.honeill-vcd-help__nav li {
+    margin: 0;
+}
+
+.honeill-vcd-help__nav a {
+    display: inline-block;
+    padding: 4px 0;
+}
+
+.honeill-vcd-help section {
+    scroll-margin-top: 48px;
+}
+
+.honeill-vcd-help h2 {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid #dcdcde;
+}
+
+.honeill-vcd-help dt {
+    margin-top: 14px;
+    font-weight: 600;
+}
+
+.honeill-vcd-help dd {
+    margin: 4px 0 0;
+}
+
+.honeill-vcd-help code {
+    overflow-wrap: anywhere;
+}
+
+.honeill-vcd-help pre {
+    margin: 8px 0 16px;
+    padding: 12px;
+    border: 1px solid #dcdcde;
+    background: #f6f7f7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.honeill-vcd-help pre code {
+    padding: 0;
+    background: none;
+}

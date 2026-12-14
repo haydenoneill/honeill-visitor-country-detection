@@ -146,7 +146,7 @@ Settings → Honeill Visitor Country Detection → Diagnostics. It records error
 * Improved: a clear message when MaxMind is limiting downloads (HTTP 429).
 * Improved: the database's age is described as the age of MaxMind's data, which is what it measures.
 * Faster: the database's file name and build date are loaded with WordPress's other settings instead of by a separate database query on each visitor lookup.
-* Accessibility: no repeated element IDs on the settings screen, and the MaxMind link says that it opens in a new tab.
+* Accessibility: no repeated element IDs on the settings screen, links that open a new tab say so, and the usage statistics question's buttons are spaced properly.
 
 = 1.8.0 =
 * Security: browsers and password managers can no longer fill the MaxMind account ID and licence key with a WordPress login, and anything that isn't a MaxMind key or account ID is refused instead of being saved and sent to MaxMind.

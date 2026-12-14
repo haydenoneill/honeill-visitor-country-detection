@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ The GeoLite2 database is **not** bundled — MaxMind's licence does not allow re
 
 * downloads the GeoLite2 country database immediately,
 * stores it in `wp-content/uploads` (so it survives plugin updates),
-* and refreshes it automatically every week via WP-Cron, checking every download before it replaces the current database.
+* and refreshes it automatically every week via WP-Cron, checking every download against MaxMind's published checksum before it replaces the current database.
 
 MaxMind's licence requires an outdated database to be deleted within 30 days of a newer one being released, and every copy to be deleted when your licence ends. So if updates keep failing, the plugin warns you after 14 days and deletes the database after 30; removing your licence key or deactivating the plugin deletes it straight away (reactivating downloads it again).
 
@@ -128,11 +128,25 @@ Yes, with a VPN or a proxy, as with any IP-based lookup. So use the country to t
 
 In a folder in `wp-content/uploads` with a random name, so plugin updates don't remove it and it has no guessable web address.
 
+= Does it work on a multisite network? =
+
+Yes. Network-activate it and the whole network shares one MaxMind licence and one database, kept up to date from the main site, so MaxMind is only asked once however many sites you have. Only network administrators can change the licence or update the database; every site's administrators can still see the status and test a lookup. If you activate it on individual sites instead, each one has its own licence and database, as on a single site.
+
 = Where can I see what went wrong? =
 
 Settings → Honeill Visitor Country Detection → Diagnostics. It records errors and warnings by default; you can record everything for 24 hours while looking into a problem. "Copy to clipboard" gives you a plain-text version to send with a support request. Licence keys and IP addresses are never recorded.
 
 == Changelog ==
+
+= 1.9.0 =
+* Security: every download is now checked against the SHA-256 checksum MaxMind publishes for it. A download that doesn't match is discarded, the existing database is kept, and the reason is shown on the settings screen and in the log.
+* New: on a network-activated multisite, every site shares one licence and one database, updated once from the main site, instead of each site downloading its own copy (which used up MaxMind's daily download limit). Sites' existing copies are tidied away automatically, and network deactivation deletes the shared copy. Only network administrators can change the licence.
+* Improved: if a licence key is set but no database is installed (for example after one was deleted under MaxMind's 30-day rule), the plugin downloads it again by itself instead of waiting for you to click "Update database now".
+* Improved: "Save & download database" and "Update database now" say that a download is under way, and a second click no longer starts a second download.
+* Improved: a clear message when MaxMind is limiting downloads (HTTP 429).
+* Improved: the database's age is described as the age of MaxMind's data, which is what it measures.
+* Faster: the database's file name and build date are loaded with WordPress's other settings instead of by a separate database query on each visitor lookup.
+* Accessibility: no repeated element IDs on the settings screen, and the MaxMind link says that it opens in a new tab.
 
 = 1.8.0 =
 * Security: browsers and password managers can no longer fill the MaxMind account ID and licence key with a WordPress login, and anything that isn't a MaxMind key or account ID is refused instead of being saved and sent to MaxMind.
@@ -233,6 +247,9 @@ Settings → Honeill Visitor Country Detection → Diagnostics. It records error
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+Checks every database download against MaxMind's checksum, and shares one database across a network-activated multisite.
 
 = 1.7.1 =
 Clearer help text and consistent naming. No changes to how the plugin works.

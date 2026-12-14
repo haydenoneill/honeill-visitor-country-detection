@@ -45,7 +45,39 @@ $GLOBALS['options']['honeill_visitor_country_detection_log_db'] = '1'; // table 
 function sanitize_text_field($s) { return trim(strip_tags((string) $s)); }
 function wp_unslash($s) { return $s; }
 function get_option($k, $d = false) { return $GLOBALS['options'][$k] ?? $d; }
-function wp_upload_dir() { return array('basedir' => sys_get_temp_dir() . '/honeill-vcd-test'); }
+function wp_upload_dir() { $id = $GLOBALS['blog_id'] ?? 1; return array('basedir' => sys_get_temp_dir() . '/honeill-vcd-test' . ($id === 1 ? '' : '/sites/' . $id)); }
+function add_option($k, $v) { if (array_key_exists($k, $GLOBALS['options'])) { return false; } $GLOBALS['options'][$k] = $v; return true; }
+function is_multisite() { return !empty($GLOBALS['multisite']); }
+function is_main_site() { return ($GLOBALS['blog_id'] ?? 1) === 1; }
+function get_main_site_id() { return 1; }
+function switch_to_blog($id) { $GLOBALS['switched'][] = $GLOBALS['blog_id'] ?? 1; $GLOBALS['blog_id'] = $id; }
+function restore_current_blog() { $GLOBALS['blog_id'] = array_pop($GLOBALS['switched']); }
+function get_site_option($k, $d = false) { return $GLOBALS['site_options'][$k] ?? $d; }
+function update_site_option($k, $v) { $GLOBALS['site_options'][$k] = $v; return true; }
+function add_site_option($k, $v) { if (isset($GLOBALS['site_options'][$k])) { return false; } $GLOBALS['site_options'][$k] = $v; return true; }
+function delete_site_option($k) { unset($GLOBALS['site_options'][$k]); return true; }
+function wp_schedule_event($t, $r, $hook) { $GLOBALS['scheduled'][$hook] = $t; return true; }
+function wp_clear_scheduled_hook($hook) { unset($GLOBALS['scheduled'][$hook]); }
+function wp_generate_password($n) { return substr(bin2hex(random_bytes($n)), 0, $n); }
+function wp_mkdir_p($d) { return is_dir($d) || mkdir($d, 0777, true); }
+function is_wp_error($v) { return $v instanceof WP_Error; }
+final class WP_Error
+{
+    private $code;
+    private $message;
+    public function __construct($code = '', $message = '') { $this->code = $code; $this->message = $message; }
+    public function get_error_code() { return $this->code; }
+    public function get_error_message() { return $this->message; }
+}
+// HTTP: each request takes the next queued answer, array(code, body, location); streamed bodies go to the file asked for.
+function wp_safe_remote_get($url, $args = array()) {
+    $GLOBALS['requests'][] = $url;
+    list($code, $body, $location) = array_shift($GLOBALS['http']) + array(200, '', '');
+    if (!empty($args['filename'])) { file_put_contents($args['filename'], $body); }
+    return array('code' => $code, 'location' => $location);
+}
+function wp_remote_retrieve_response_code($r) { return $r['code']; }
+function wp_remote_retrieve_header($r, $h) { return $h === 'location' ? $r['location'] : ''; }
 function trailingslashit($p) { return rtrim($p, '/') . '/'; }
 function wp_cache_get() { return false; }
 function wp_cache_set() { $GLOBALS['cache_sets'] = ($GLOBALS['cache_sets'] ?? 0) + 1; return true; }
@@ -178,6 +210,10 @@ $GLOBALS['transients'] = array();
 honeill_visitor_country_detection_check_edition();
 check('nothing is scheduled when the edition already matches', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), false);
 unlink($dir . '/GeoLite2-Country-abcdefghij0123456789.mmdb');
+honeill_visitor_country_detection_check_edition();
+check('a key with no database installed schedules a download', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']), true);
+unset($GLOBALS['scheduled']['honeill_visitor_country_detection_switch']);
+$GLOBALS['transients'] = array();
 
 // --- Logger. ----------------------------------------------------------------------------------------
 $L = 'Honeill_Visitor_Country_Detection_Logger';
@@ -250,6 +286,71 @@ $m = honeill_visitor_country_detection_telemetry_metrics(array());
 check('the weekly figure covers the last 7 days only', $m['lookups_7d'], 6 * 100 + 20);
 check('metrics name only the agreed keys', array_keys($m), array('edition', 'source', 'lookups_7d', 'database_age_days'));
 unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
+
+// --- 1.9.0: downloads are checked against MaxMind's SHA-256 (#15). --------------------------------------
+$tmp = sys_get_temp_dir() . '/honeill-vcd-test/sum.tmp';
+$sum = hash('sha256', 'archive');
+$GLOBALS['options']['honeill_visitor_country_detection_account_id'] = '123456';
+$GLOBALS['http'] = array(array(302, '', 'https://storage.example/x'), array(200, $sum . '  GeoLite2-Country_20261211.tar.gz' . "\n"));
+check('MaxMind\'s checksum is read from its .sha256 file', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp), $sum);
+check('the checksum file is asked for with the tar.gz.sha256 suffix', strpos($GLOBALS['requests'][0], 'suffix=tar.gz.sha256') !== false, true);
+check('and the temporary file is removed', file_exists($tmp), false);
+$GLOBALS['http'] = array(array(302, '', 'https://storage.example/x'), array(200, '<html>nope</html>'));
+check('an unreadable checksum is an error', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_visitor_country_detection_checksum');
+$GLOBALS['http'] = array(array(429, ''));
+check('MaxMind\'s download limit has its own message', honeill_visitor_country_detection_fetch_checksum('KEY123', '123456', 'GeoLite2-Country', $tmp)->get_error_code(), 'honeill_visitor_country_detection_limit');
+
+require_once dirname(__DIR__) . '/vendor/autoload.php';
+$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'KEY123';
+unset($GLOBALS['options']['honeill_visitor_country_detection_folder'], $GLOBALS['options']['honeill_visitor_country_detection_file']);
+honeill_visitor_country_detection_migrate_dir();
+$store = honeill_visitor_country_detection_dir();
+@mkdir($store, 0777, true);
+file_put_contents(honeill_visitor_country_detection_db_path(), 'the current database');
+$archive = gzencode(tar_entry('GeoLite2-Country_20261211/GeoLite2-Country.mmdb', 'not a real database') . str_repeat("\0", 1024));
+$ok = hash('sha256', $archive);
+$GLOBALS['http'] = array(array(302, '', 'https://s/1'), array(200, str_repeat('0', 64)), array(302, '', 'https://s/2'), array(200, $archive), array(302, '', 'https://s/3'), array(200, str_repeat('0', 64)));
+$result = honeill_visitor_country_detection_download_database();
+check('an archive that doesn\'t match the checksum is rejected', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_visitor_country_detection_checksum');
+check('the current database is kept', file_get_contents(honeill_visitor_country_detection_db_path()), 'the current database');
+check('nothing is left behind', glob($store . '/*.tmp'), array());
+$GLOBALS['http'] = array(array(302, '', 'https://s/1'), array(200, str_repeat('0', 64)), array(302, '', 'https://s/2'), array(200, $archive), array(302, '', 'https://s/3'), array(200, $ok . '  x.tar.gz'));
+$result = honeill_visitor_country_detection_download_database();
+check('a new release between the two requests is checked against its own checksum', is_wp_error($result) ? $result->get_error_code() : $result, 'honeill_visitor_country_detection_invalid');
+check('a matching archive still has to be a real database', file_get_contents(honeill_visitor_country_detection_db_path()), 'the current database');
+honeill_visitor_country_detection_delete_files($store);
+
+// --- 1.9.0: one database per network when network-activated (#14). ------------------------------------
+$GLOBALS['multisite'] = true;
+check('activated per site on a network, each site keeps its own settings', honeill_visitor_country_detection_network_wide(), false);
+$self = substr((string) key(array_filter($GLOBALS['filters'], function ($hook) { return strpos($hook, 'plugin_action_links_') === 0; }, ARRAY_FILTER_USE_KEY)), strlen('plugin_action_links_')); // the plugin's own basename
+$GLOBALS['site_options']['active_sitewide_plugins'] = array($self => time());
+check('network-activated, the licence and database are shared', honeill_visitor_country_detection_network_wide(), true);
+check('and changing them needs a network administrator', honeill_visitor_country_detection_licence_cap(), 'manage_network_options');
+$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'MAINKEY';
+$GLOBALS['options']['honeill_visitor_country_detection_folder'] = 'honeill-visitor-country-detection-abcdefghij0123456789';
+honeill_visitor_country_detection_network_cleanup();
+check('the main site\'s own licence becomes the network\'s', array(honeill_visitor_country_detection_license_key(), get_option('honeill_visitor_country_detection_license_key', 'gone')), array('MAINKEY', 'gone'));
+check('and its database folder too, so nothing is downloaded again', basename(honeill_visitor_country_detection_dir()), 'honeill-visitor-country-detection-abcdefghij0123456789');
+$main_dir = honeill_visitor_country_detection_dir();
+switch_to_blog(2);
+$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'SITE2KEY';
+$GLOBALS['options']['honeill_visitor_country_detection_folder'] = 'honeill-visitor-country-detection-zzzzzzzzzz0123456789';
+$own_dir = sys_get_temp_dir() . '/honeill-vcd-test/sites/2/honeill-visitor-country-detection-zzzzzzzzzz0123456789';
+@mkdir($own_dir, 0777, true);
+file_put_contents($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb', 'x');
+$GLOBALS['scheduled']['honeill_visitor_country_detection_refresh'] = time();
+unset($GLOBALS['options']['honeill_visitor_country_detection_network']);
+honeill_visitor_country_detection_network_cleanup();
+check('another site\'s own copy is deleted', file_exists($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb'), false);
+check('its own key and schedule go', array(get_option('honeill_visitor_country_detection_license_key', 'gone'), isset($GLOBALS['scheduled']['honeill_visitor_country_detection_refresh'])), array('gone', false));
+check('every site uses the main site\'s folder', honeill_visitor_country_detection_dir(), $main_dir);
+check('and the main site\'s edition', honeill_visitor_country_detection_edition(), 'GeoLite2-Country');
+honeill_visitor_country_detection_maybe_schedule();
+check('only the main site schedules updates', isset($GLOBALS['scheduled']['honeill_visitor_country_detection_refresh']), false);
+restore_current_blog();
+unset($GLOBALS['multisite'], $GLOBALS['site_options']);
+$GLOBALS['options']['honeill_visitor_country_detection_license_key'] = 'KEY123';
 
 // --- 1.8.0: keys, page caching. ----------------------------------------------------------------------
 check('a MaxMind licence key is accepted', honeill_visitor_country_detection_valid_key('abcDEF_1234567890abcdefGHIJ_klmnopqrstuv'), true);

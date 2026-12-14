@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.8.0
+ * Version: 1.9.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -29,7 +29,7 @@ if (is_readable($honeill_visitor_country_detection_autoload)) {
 }
 unset($honeill_visitor_country_detection_autoload);
 
-define('HONEILL_VISITOR_COUNTRY_DETECTION_VERSION', '1.8.0');
+define('HONEILL_VISITOR_COUNTRY_DETECTION_VERSION', '1.9.0');
 
 require_once __DIR__ . '/includes/telemetry.php';
 Honeill_Visitor_Country_Detection_Telemetry::boot(__FILE__, HONEILL_VISITOR_COUNTRY_DETECTION_VERSION, array('settings_page_honeill-visitor-country-detection'), static function () {
@@ -47,10 +47,65 @@ function honeill_visitor_country_detection_secrets() {
  * Storage paths + credentials
  * ------------------------------------------------------------------------- */
 
+/**
+ * True when the plugin is network-activated on multisite. Then every site shares one database, one
+ * licence and one update schedule, run from the main site, so MaxMind is asked once, not once per site.
+ */
+function honeill_visitor_country_detection_network_wide() {
+    if (!is_multisite()) {
+        return false;
+    }
+    $network = (array) get_site_option('active_sitewide_plugins', array());
+    return isset($network[plugin_basename(__FILE__)]);
+}
+
+/** The settings that belong to the whole network when it is network-activated: the licence and the database. */
+function honeill_visitor_country_detection_shared_options() {
+    return array('license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition');
+}
+
+/** Read one of honeill_visitor_country_detection_shared_options() from the site, or from the network when shared. */
+function honeill_visitor_country_detection_get($name, $fallback = '') {
+    $option = 'honeill_visitor_country_detection_' . $name;
+    return honeill_visitor_country_detection_network_wide() ? get_site_option($option, $fallback) : get_option($option, $fallback);
+}
+
+function honeill_visitor_country_detection_set($name, $value, $autoload = false) {
+    $option = 'honeill_visitor_country_detection_' . $name;
+    return honeill_visitor_country_detection_network_wide() ? update_site_option($option, $value) : update_option($option, $value, $autoload);
+}
+
+/** Only succeeds when the option doesn't exist yet, so two requests can't both claim it. */
+function honeill_visitor_country_detection_add($name, $value) {
+    $option = 'honeill_visitor_country_detection_' . $name;
+    return honeill_visitor_country_detection_network_wide() ? add_site_option($option, $value) : add_option($option, $value);
+}
+
+function honeill_visitor_country_detection_delete($name) {
+    $option = 'honeill_visitor_country_detection_' . $name;
+    return honeill_visitor_country_detection_network_wide() ? delete_site_option($option) : delete_option($option);
+}
+
+/** The uploads folder the database lives under: the main site's when it is shared across a network. */
+function honeill_visitor_country_detection_uploads_basedir() {
+    if (honeill_visitor_country_detection_network_wide() && !is_main_site()) {
+        switch_to_blog(get_main_site_id());
+        $uploads = wp_upload_dir(null, false);
+        restore_current_blog();
+    } else {
+        $uploads = wp_upload_dir(null, false); // false: don't create this month's uploads folder on every request
+    }
+    return $uploads['basedir'];
+}
+
+/** Who may change the licence or the database: network administrators when they are shared across a network. */
+function honeill_visitor_country_detection_licence_cap() {
+    return honeill_visitor_country_detection_network_wide() ? 'manage_network_options' : 'manage_options';
+}
+
 /** The pre-1.3.0 storage folder — a fixed, guessable name, kept only to migrate away from it. */
 function honeill_visitor_country_detection_legacy_dir() {
-    $uploads = wp_upload_dir(null, false); // false: don't create this month's uploads folder on every request
-    return trailingslashit($uploads['basedir']) . 'honeill-visitor-country-detection';
+    return trailingslashit(honeill_visitor_country_detection_uploads_basedir()) . 'honeill-visitor-country-detection';
 }
 
 /**
@@ -60,11 +115,10 @@ function honeill_visitor_country_detection_legacy_dir() {
  * ignores it. Until the one-time migration has run, the pre-1.3.0 folder is used.
  */
 function honeill_visitor_country_detection_dir() {
-    $uploads = wp_upload_dir(null, false);
-    $folder = (string) get_option('honeill_visitor_country_detection_folder', '');
+    $folder = (string) honeill_visitor_country_detection_get('folder', '');
 
     if (preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', $folder)) {
-        return trailingslashit($uploads['basedir']) . $folder;
+        return trailingslashit(honeill_visitor_country_detection_uploads_basedir()) . $folder;
     }
 
     return honeill_visitor_country_detection_legacy_dir();
@@ -78,20 +132,19 @@ function honeill_visitor_country_detection_dir() {
  * add_option() only succeeds once, so two simultaneous requests can't each pick a different name.
  */
 function honeill_visitor_country_detection_migrate_dir() {
-    if (!preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', (string) get_option('honeill_visitor_country_detection_folder', ''))) {
-        delete_option('honeill_visitor_country_detection_folder'); // clear an invalid value so add_option() can claim the name
+    if (!preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', (string) honeill_visitor_country_detection_get('folder', ''))) {
+        honeill_visitor_country_detection_delete('folder'); // clear an invalid value so add_option() can claim the name
         $folder = 'honeill-visitor-country-detection-' . strtolower(wp_generate_password(20, false, false));
-        if (!add_option('honeill_visitor_country_detection_folder', $folder)) {
+        if (!honeill_visitor_country_detection_add('folder', $folder)) {
             return;
         }
 
-        $uploads = wp_upload_dir(null, false);
         $legacy = honeill_visitor_country_detection_legacy_dir();
-        $target = trailingslashit($uploads['basedir']) . $folder;
+        $target = trailingslashit(honeill_visitor_country_detection_uploads_basedir()) . $folder;
 
         // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename, WordPress.PHP.NoSilencedErrors.Discouraged -- moving our own uploads subfolder.
         if (is_dir($legacy) && !@rename($legacy, $target)) {
-            delete_option('honeill_visitor_country_detection_folder'); // keep using the old folder; retried on the next admin load
+            honeill_visitor_country_detection_delete('folder'); // keep using the old folder; retried on the next admin load
             return;
         }
     }
@@ -99,20 +152,20 @@ function honeill_visitor_country_detection_migrate_dir() {
     if (honeill_visitor_country_detection_installed_edition() === '') {
         $dir = honeill_visitor_country_detection_dir();
         $old = $dir . '/GeoLite2-Country.mmdb';
-        delete_option('honeill_visitor_country_detection_file');
+        honeill_visitor_country_detection_delete('file');
         $file = 'GeoLite2-Country-' . strtolower(wp_generate_password(20, false, false)) . '.mmdb';
-        if (!add_option('honeill_visitor_country_detection_file', $file)) {
+        if (!honeill_visitor_country_detection_add('file', $file)) {
             return;
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename, WordPress.PHP.NoSilencedErrors.Discouraged -- renaming our own file inside our uploads subfolder.
         if (file_exists($old) && !@rename($old, $dir . '/' . $file)) {
-            delete_option('honeill_visitor_country_detection_file'); // keep the old name; retried on the next admin load
+            honeill_visitor_country_detection_delete('file'); // keep the old name; retried on the next admin load
         }
     }
 }
 
 function honeill_visitor_country_detection_db_path() {
-    $file = (string) get_option('honeill_visitor_country_detection_file', '');
+    $file = (string) honeill_visitor_country_detection_get('file', '');
     if (honeill_visitor_country_detection_installed_edition() === '') {
         $file = 'GeoLite2-Country.mmdb'; // until the one-time migration has run
     }
@@ -123,16 +176,20 @@ function honeill_visitor_country_detection_db_path() {
  * Which MaxMind database to download: GeoLite2-Country (default) or GeoLite2-City, which holds the
  * same country, continent and EU data plus city-level fields. Add-ons (Honeill Visitor City
  * Detection) choose City through the `honeill_visitor_country_detection_edition` filter. Anything
- * else is ignored.
+ * else is ignored. When the database is shared across a network, the main site's choice applies.
  */
 function honeill_visitor_country_detection_edition() {
-    $edition = apply_filters('honeill_visitor_country_detection_edition', 'GeoLite2-Country');
+    if (honeill_visitor_country_detection_network_wide() && !is_main_site()) {
+        $edition = honeill_visitor_country_detection_get('edition', 'GeoLite2-Country'); // shared across a network: the main site's choice
+    } else {
+        $edition = apply_filters('honeill_visitor_country_detection_edition', 'GeoLite2-Country');
+    }
     return in_array($edition, array('GeoLite2-Country', 'GeoLite2-City'), true) ? $edition : 'GeoLite2-Country';
 }
 
 /** The edition of the stored database file name ('GeoLite2-Country' or 'GeoLite2-City'), or '' before the one-time rename. */
 function honeill_visitor_country_detection_installed_edition() {
-    $file = (string) get_option('honeill_visitor_country_detection_file', '');
+    $file = (string) honeill_visitor_country_detection_get('file', '');
     return preg_match('/^(GeoLite2-(?:Country|City))-[a-z0-9]{20}\.mmdb$/', $file, $m) ? $m[1] : '';
 }
 
@@ -141,7 +198,7 @@ function honeill_visitor_country_detection_license_key() {
     if (defined('HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY') && HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY) {
         return (string) HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY;
     }
-    return (string) get_option('honeill_visitor_country_detection_license_key', '');
+    return (string) honeill_visitor_country_detection_get('license_key', '');
 }
 
 /** MaxMind account ID (needed for MaxMind's current download endpoint). A wp-config constant wins. */
@@ -149,7 +206,7 @@ function honeill_visitor_country_detection_account_id() {
     if (defined('HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID') && HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID) {
         return preg_replace('/\D/', '', (string) HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID);
     }
-    return preg_replace('/\D/', '', (string) get_option('honeill_visitor_country_detection_account_id', ''));
+    return preg_replace('/\D/', '', (string) honeill_visitor_country_detection_get('account_id', ''));
 }
 
 /* ---------------------------------------------------------------------------
@@ -418,7 +475,7 @@ add_filter('honeill_visitor_country_detection_telemetry_metrics', 'honeill_visit
  */
 function honeill_visitor_country_detection_telemetry_metrics($metrics) {
     $installed = honeill_visitor_country_detection_installed_edition();
-    $updated = (int) get_option('honeill_visitor_country_detection_last_updated', 0);
+    $updated = (int) honeill_visitor_country_detection_get('last_updated', 0);
     $since = gmdate('Ymd', time() - 7 * DAY_IN_SECONDS);
     $located = 0;
     foreach ((array) get_option('honeill_visitor_country_detection_lookups', array()) as $day => $count) {
@@ -475,7 +532,7 @@ function honeill_visitor_country_detection_db_age_days() {
         return null;
     }
     // MaxMind's build date, saved at download: a migration, restore or copy resets the file's own date.
-    $built = (int) get_option('honeill_visitor_country_detection_build_epoch', 0);
+    $built = (int) honeill_visitor_country_detection_get('build_epoch', 0);
     $mtime = (int) filemtime($db);
     $from = $built > 0 ? $built : $mtime;
     return $from > 0 ? max(0, intdiv(time() - $from, DAY_IN_SECONDS)) : null;
@@ -532,7 +589,7 @@ function honeill_visitor_country_detection_enforce_licence() {
     }
     honeill_visitor_country_detection_delete_database();
     Honeill_Visitor_Country_Detection_Logger::warning('licence_expired_database', __('The database was deleted because it hadn\'t been updated for 30 days (MaxMind licence).', 'honeill-visitor-country-detection'), array('age_days' => $age));
-    update_option('honeill_visitor_country_detection_last_error', array(
+    honeill_visitor_country_detection_set('last_error', array(
         'time'    => time(),
         /* translators: %d: number of days. */
         'message' => sprintf(__('The database hadn\'t been updated for %d days, so it was deleted, as MaxMind\'s licence requires. Fix the problem with the updates (see the last error), then click "Update database now".', 'honeill-visitor-country-detection'), $age),
@@ -544,15 +601,19 @@ add_action('admin_init', 'honeill_visitor_country_detection_enforce_licence');
 
 /** Delete every copy of the database this plugin has downloaded (and any half-finished download). */
 function honeill_visitor_country_detection_delete_database() {
-    $dir = honeill_visitor_country_detection_dir();
+    honeill_visitor_country_detection_delete_files(honeill_visitor_country_detection_dir());
+    honeill_visitor_country_detection_delete('last_updated');
+    honeill_visitor_country_detection_delete('build_epoch');
+}
+
+/** Delete the databases and download leftovers in one storage folder. */
+function honeill_visitor_country_detection_delete_files($dir) {
     $files = array_merge((array) glob($dir . '/GeoLite2-*.mmdb'), (array) glob($dir . '/GeoLite2-*.tmp'));
     foreach ($files as $file) {
         if (is_string($file) && is_file($file)) {
             wp_delete_file($file);
         }
     }
-    delete_option('honeill_visitor_country_detection_last_updated');
-    delete_option('honeill_visitor_country_detection_build_epoch');
 }
 
 /** Leftovers from a download that was cut off (a full archive or database each) go after an hour. */
@@ -613,11 +674,11 @@ function honeill_visitor_country_detection_update_database() {
         $message = $key !== '' ? str_replace(array($key, rawurlencode($key)), '••••', $result->get_error_message()) : $result->get_error_message();
         $result = new WP_Error($result->get_error_code(), $message);
 
-        update_option('honeill_visitor_country_detection_last_error', array('time' => time(), 'message' => $result->get_error_message()), false);
+        honeill_visitor_country_detection_set('last_error', array('time' => time(), 'message' => $result->get_error_message()), false);
         Honeill_Visitor_Country_Detection_Logger::error($result->get_error_code(), $result->get_error_message(), array('edition' => $edition));
     } else {
-        update_option('honeill_visitor_country_detection_last_updated', time(), false);
-        delete_option('honeill_visitor_country_detection_last_error');
+        honeill_visitor_country_detection_set('last_updated', time(), false);
+        honeill_visitor_country_detection_delete('last_error');
         Honeill_Visitor_Country_Detection_Logger::info('database_updated', __('The database was downloaded and installed.', 'honeill-visitor-country-detection'), array('edition' => $edition, 'bytes' => (int) @filesize(honeill_visitor_country_detection_db_path()))); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- informational only
     }
 
@@ -653,11 +714,28 @@ function honeill_visitor_country_detection_download_database() {
 
     // Unique per run: two overlapping updates (cron + the button) never share a half-written file.
     $run = strtolower(wp_generate_password(8, false, false));
+    $account_id = honeill_visitor_country_detection_account_id();
+    $sum_file = $dir . '/' . $edition . '-' . $run . '.sha256.tmp';
+    $checksum = honeill_visitor_country_detection_fetch_checksum($key, $account_id, $edition, $sum_file);
+    if (is_wp_error($checksum)) {
+        return $checksum;
+    }
+
     $archive = $dir . '/' . $edition . '-' . $run . '.tar.gz.tmp';
-    $fetched = honeill_visitor_country_detection_fetch_archive($key, honeill_visitor_country_detection_account_id(), $edition, $archive);
+    $fetched = honeill_visitor_country_detection_fetch_archive($key, $account_id, $edition, $archive);
     if (is_wp_error($fetched)) {
         wp_delete_file($archive);
         return $fetched;
+    }
+
+    // MaxMind may have published a new release between the two requests, so a mismatch is checked once more against the current checksum.
+    $actual = (string) hash_file('sha256', $archive);
+    if (!hash_equals($checksum, $actual)) {
+        $checksum = honeill_visitor_country_detection_fetch_checksum($key, $account_id, $edition, $sum_file);
+        if (is_wp_error($checksum) || !hash_equals($checksum, $actual)) {
+            wp_delete_file($archive);
+            return new WP_Error('honeill_visitor_country_detection_checksum', __('The download didn\'t match the checksum MaxMind publishes for it, so it was discarded and the existing database was kept. This is usually a download that was cut short: try again later.', 'honeill-visitor-country-detection'));
+        }
     }
 
     // Same edition: overwrite the current file. Switching edition: a new file name, so the old
@@ -699,10 +777,10 @@ function honeill_visitor_country_detection_download_database() {
         return new WP_Error('honeill_visitor_country_detection_write', __('The database downloaded but could not be saved. Check that wp-content/uploads is writable.', 'honeill-visitor-country-detection'));
     }
 
-    update_option('honeill_visitor_country_detection_build_epoch', $built, false);
+    honeill_visitor_country_detection_set('build_epoch', $built, true);
 
     if ($switching) {
-        update_option('honeill_visitor_country_detection_file', $file, false);
+        honeill_visitor_country_detection_set('file', $file, true);
         if ($old !== $dest && is_file($old)) {
             wp_delete_file($old); // MaxMind's licence: no copies kept beyond the one in use
         }
@@ -738,13 +816,14 @@ function honeill_visitor_country_detection_check_space($dir, $edition) {
  * appears in a URL (and so never in proxy or server logs). MaxMind answers with a redirect to
  * pre-signed storage; that redirect is followed separately, without the credentials, because the
  * storage host rejects a second auth method and must never see the key anyway. Without an account
- * ID it falls back to the legacy query-string endpoint, which the settings screen flags.
+ * ID it falls back to the legacy query-string endpoint, which the settings screen flags. $suffix
+ * 'tar.gz.sha256' fetches MaxMind's checksum for the archive instead.
  */
-function honeill_visitor_country_detection_fetch_archive($key, $account_id, $edition, $file) {
+function honeill_visitor_country_detection_fetch_archive($key, $account_id, $edition, $file, $suffix = 'tar.gz') {
     $stream = array('timeout' => 300, 'stream' => true, 'filename' => $file, 'limit_response_size' => HONEILL_VISITOR_COUNTRY_DETECTION_MAX_DOWNLOAD);
 
     if ($account_id !== '') {
-        $response = wp_safe_remote_get('https://download.maxmind.com/geoip/databases/' . $edition . '/download?suffix=tar.gz', array(
+        $response = wp_safe_remote_get('https://download.maxmind.com/geoip/databases/' . $edition . '/download?suffix=' . $suffix, array(
             'timeout'     => 60,
             'redirection' => 0,
             'headers'     => array(
@@ -772,7 +851,7 @@ function honeill_visitor_country_detection_fetch_archive($key, $account_id, $edi
             array(
                 'edition_id'  => $edition,
                 'license_key' => rawurlencode($key),
-                'suffix'      => 'tar.gz',
+                'suffix'      => $suffix,
             ),
             'https://download.maxmind.com/app/geoip_download'
         ), $stream);
@@ -786,12 +865,33 @@ function honeill_visitor_country_detection_fetch_archive($key, $account_id, $edi
     if ($code === 401 || $code === 403) {
         return new WP_Error('honeill_visitor_country_detection_auth', __('MaxMind rejected the licence key or account ID (HTTP 401/403). A key you\'ve only just created can take a few minutes to start working, so wait five minutes and try again; otherwise check both values.', 'honeill-visitor-country-detection'));
     }
+    if ($code === 429) {
+        return new WP_Error('honeill_visitor_country_detection_limit', __('MaxMind is limiting downloads for this account at the moment (HTTP 429). This happens after several downloads or failed attempts in a day. Wait a few hours, then try again.', 'honeill-visitor-country-detection'));
+    }
     if ($code !== 200) {
         /* translators: %d: HTTP status code */
         return new WP_Error('honeill_visitor_country_detection_http', sprintf(__('MaxMind returned HTTP %d. Try again later.', 'honeill-visitor-country-detection'), $code));
     }
 
     return true;
+}
+
+/**
+ * The SHA-256 MaxMind publishes for the edition's current archive (64 lowercase hex characters), or a
+ * WP_Error. Fetched the same way as the archive, into $file, which is deleted again.
+ */
+function honeill_visitor_country_detection_fetch_checksum($key, $account_id, $edition, $file) {
+    $fetched = honeill_visitor_country_detection_fetch_archive($key, $account_id, $edition, $file, 'tar.gz.sha256');
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors.Discouraged -- a small local file this request just downloaded.
+    $body = is_wp_error($fetched) ? '' : (string) @file_get_contents($file, false, null, 0, 1024);
+    wp_delete_file($file);
+    if (is_wp_error($fetched)) {
+        return $fetched;
+    }
+    if (!preg_match('/^([a-f0-9]{64})(?:\s|$)/i', trim($body), $m)) {
+        return new WP_Error('honeill_visitor_country_detection_checksum', __('MaxMind\'s checksum for the download couldn\'t be read, so nothing was downloaded and the existing database was kept. Try again later.', 'honeill-visitor-country-detection'));
+    }
+    return strtolower($m[1]);
 }
 
 /**
@@ -890,6 +990,9 @@ function honeill_visitor_country_detection_cron_schedules($schedules) {
 add_action('honeill_visitor_country_detection_refresh', 'honeill_visitor_country_detection_update_database');
 
 function honeill_visitor_country_detection_maybe_schedule() {
+    if (honeill_visitor_country_detection_network_wide() && !is_main_site()) {
+        return; // the main site's schedule keeps the network's shared database up to date
+    }
     if (honeill_visitor_country_detection_license_key() !== '' && !wp_next_scheduled('honeill_visitor_country_detection_refresh')) {
         wp_schedule_event(time() + HOUR_IN_SECONDS, 'honeill_visitor_country_detection_weekly', 'honeill_visitor_country_detection_refresh');
     }
@@ -906,25 +1009,82 @@ function honeill_visitor_country_detection_unschedule() {
 }
 
 /**
- * When the installed database isn't the edition asked for (an add-on was switched on or off),
+ * When the installed database isn't the edition asked for (an add-on was switched on or off), or a
+ * key is set but no database is installed (for example after it was deleted under the 30-day rule),
  * fetch the right one in the background straight away. The installed database keeps working until
  * then, and if the download fails the next try is an hour later at the soonest. Runs on admin
  * page loads and the daily licence check; add-ons call it from their activation and deactivation
- * hooks.
+ * hooks. On a network the main site does this for every site.
  */
 function honeill_visitor_country_detection_check_edition() {
-    $installed = honeill_visitor_country_detection_installed_edition();
-    if (honeill_visitor_country_detection_license_key() === '' || $installed === '' || !is_readable(honeill_visitor_country_detection_db_path())) {
+    $network = honeill_visitor_country_detection_network_wide();
+    if ($network && !is_main_site()) {
         return;
     }
     $wanted = honeill_visitor_country_detection_edition();
-    if ($installed === $wanted || wp_next_scheduled('honeill_visitor_country_detection_switch') || get_transient('honeill_visitor_country_detection_switch_tried')) {
+    if ($network && honeill_visitor_country_detection_get('edition') !== $wanted) {
+        honeill_visitor_country_detection_set('edition', $wanted);
+    }
+    if (honeill_visitor_country_detection_license_key() === '' || wp_next_scheduled('honeill_visitor_country_detection_switch') || get_transient('honeill_visitor_country_detection_switch_tried')) {
+        return;
+    }
+    $installed = honeill_visitor_country_detection_installed_edition();
+    $missing = !is_readable(honeill_visitor_country_detection_db_path());
+    if (!$missing && ($installed === '' || $installed === $wanted)) {
         return;
     }
     set_transient('honeill_visitor_country_detection_switch_tried', 1, HOUR_IN_SECONDS);
     wp_schedule_single_event(time(), 'honeill_visitor_country_detection_switch');
-    Honeill_Visitor_Country_Detection_Logger::info('edition_switch_scheduled', __('A different database edition was requested, so a download was scheduled.', 'honeill-visitor-country-detection'), array('from' => $installed, 'to' => $wanted));
+    if ($missing) {
+        Honeill_Visitor_Country_Detection_Logger::info('download_scheduled', __('A licence key is set but no database is installed, so a download was scheduled.', 'honeill-visitor-country-detection'), array('edition' => $wanted));
+    } else {
+        Honeill_Visitor_Country_Detection_Logger::info('edition_switch_scheduled', __('A different database edition was requested, so a download was scheduled.', 'honeill-visitor-country-detection'), array('from' => $installed, 'to' => $wanted));
+    }
 }
+
+/**
+ * Once the plugin is network-activated: the main site's own licence and database become the
+ * network's (unless the network already has them), and every site's own copy, schedule and
+ * licence key from before are removed, because MaxMind's licence allows no spare copies. Runs on
+ * each site's next admin page load or daily check, once.
+ */
+function honeill_visitor_country_detection_network_cleanup() {
+    if (!honeill_visitor_country_detection_network_wide() || get_option('honeill_visitor_country_detection_network') === '1') {
+        return;
+    }
+
+    $own = array();
+    foreach (honeill_visitor_country_detection_shared_options() as $name) {
+        $value = get_option('honeill_visitor_country_detection_' . $name, null);
+        if ($value !== null) {
+            $own[$name] = $value;
+        }
+    }
+
+    if (is_main_site() && !empty($own['folder']) && honeill_visitor_country_detection_get('folder') === '') {
+        foreach ($own as $name => $value) {
+            honeill_visitor_country_detection_set($name, $value);
+        }
+    }
+
+    $folder = isset($own['folder']) ? (string) $own['folder'] : '';
+    if (preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', $folder) && !(is_main_site() && $folder === honeill_visitor_country_detection_get('folder'))) {
+        $uploads = wp_upload_dir(null, false);
+        honeill_visitor_country_detection_delete_files(trailingslashit($uploads['basedir']) . $folder);
+    }
+    foreach (array_keys($own) as $name) {
+        delete_option('honeill_visitor_country_detection_' . $name);
+    }
+    if (!is_main_site()) {
+        honeill_visitor_country_detection_unschedule();
+    }
+    update_option('honeill_visitor_country_detection_network', '1', true);
+    if ($own) {
+        Honeill_Visitor_Country_Detection_Logger::info('network_shared', __('The plugin is network-activated, so this site now uses the network\'s shared licence and database.', 'honeill-visitor-country-detection'));
+    }
+}
+add_action('admin_init', 'honeill_visitor_country_detection_network_cleanup', 5);
+add_action('honeill_visitor_country_detection_licence_check', 'honeill_visitor_country_detection_network_cleanup', 5);
 add_action('honeill_visitor_country_detection_switch', 'honeill_visitor_country_detection_update_database');
 add_action('admin_init', 'honeill_visitor_country_detection_check_edition');
 add_action('honeill_visitor_country_detection_licence_check', 'honeill_visitor_country_detection_check_edition');
@@ -933,14 +1093,15 @@ add_action('honeill_visitor_country_detection_licence_check', 'honeill_visitor_c
 add_action('admin_init', 'honeill_visitor_country_detection_maybe_schedule');
 
 /**
- * One-time upgrade to 1.3.0: stop the settings loading on every front-end request, and move the
- * database out of the old guessable folder.
+ * One-time upgrades. 1.3.0: stop the licence loading on every front-end request, and move the
+ * database out of the old guessable folder. 1.9.0: the file name and build date, which every
+ * visitor lookup reads, are loaded with the other options instead of by a query of their own.
  */
 add_action('admin_init', 'honeill_visitor_country_detection_upgrade');
 function honeill_visitor_country_detection_upgrade() {
     honeill_visitor_country_detection_migrate_dir(); // one get_option() once done; retries a folder move that failed
 
-    if (get_option('honeill_visitor_country_detection_version') === '1.3.0') {
+    if (get_option('honeill_visitor_country_detection_version') === '1.9.0') {
         return;
     }
 
@@ -948,20 +1109,26 @@ function honeill_visitor_country_detection_upgrade() {
         wp_set_option_autoload_values(array(
             'honeill_visitor_country_detection_license_key'  => false,
             'honeill_visitor_country_detection_last_updated' => false,
+            'honeill_visitor_country_detection_file'         => true,
+            'honeill_visitor_country_detection_build_epoch'  => true,
         ));
     }
 
-    update_option('honeill_visitor_country_detection_version', '1.3.0', false);
+    update_option('honeill_visitor_country_detection_version', '1.9.0', false);
 }
 
 register_activation_hook(__FILE__, 'honeill_visitor_country_detection_activate');
-function honeill_visitor_country_detection_activate() {
+function honeill_visitor_country_detection_activate($network_wide = false) {
+    Honeill_Visitor_Country_Detection_Logger::maybe_install();
+    if ($network_wide) {
+        return; // the network's first admin page load sets up the shared database (see network_cleanup() and check_edition())
+    }
+    delete_option('honeill_visitor_country_detection_network'); // activated on this site alone: it keeps its own licence and database
     honeill_visitor_country_detection_migrate_dir();
     $dir = honeill_visitor_country_detection_dir();
     wp_mkdir_p($dir);
     honeill_visitor_country_detection_protect_dir($dir);
     honeill_visitor_country_detection_maybe_schedule();
-    Honeill_Visitor_Country_Detection_Logger::maybe_install();
     // Fetch the database straight away (in the background) when a key is set but no database is on disk.
     if (honeill_visitor_country_detection_license_key() !== '' && !is_readable(honeill_visitor_country_detection_db_path()) && !wp_next_scheduled('honeill_visitor_country_detection_switch')) {
         wp_schedule_single_event(time(), 'honeill_visitor_country_detection_switch');
@@ -969,10 +1136,14 @@ function honeill_visitor_country_detection_activate() {
 }
 
 register_deactivation_hook(__FILE__, 'honeill_visitor_country_detection_deactivate');
-/** While the plugin is off nothing can keep the database within MaxMind's 30 days, so it goes; reactivating downloads it again. */
+/**
+ * While the plugin is off nothing can keep the database within MaxMind's 30 days, so it goes;
+ * reactivating downloads it again. Network deactivation deletes the network's shared copy.
+ */
 function honeill_visitor_country_detection_deactivate() {
     honeill_visitor_country_detection_unschedule();
     honeill_visitor_country_detection_delete_database();
+    delete_option('honeill_visitor_country_detection_network');
 }
 
 /* ---------------------------------------------------------------------------
@@ -1116,7 +1287,7 @@ if (defined('WP_CLI') && WP_CLI) {
         {
             $age = honeill_visitor_country_detection_db_age_days();
             $next = wp_next_scheduled('honeill_visitor_country_detection_refresh');
-            $error = get_option('honeill_visitor_country_detection_last_error', array());
+            $error = honeill_visitor_country_detection_get('last_error', array());
             $rows = array(
                 array('item' => 'licence key', 'value' => honeill_visitor_country_detection_license_key() !== '' ? 'set' : 'not set'),
                 array('item' => 'account ID', 'value' => honeill_visitor_country_detection_account_id() !== '' ? 'set' : 'not set'),
@@ -1228,10 +1399,10 @@ function honeill_visitor_country_detection_admin_assets($hook) {
     }
     wp_register_style('honeill-visitor-country-detection', false, array(), HONEILL_VISITOR_COUNTRY_DETECTION_VERSION);
     wp_enqueue_style('honeill-visitor-country-detection');
-    wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions,.honeill-vcd-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 16px}.honeill-vcd-actions form,.honeill-vcd-inline form{display:inline;margin:0}.honeill-vcd-actions .submit,.honeill-vcd-inline .submit{margin:0;padding:0}.honeill-vcd-code{background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:12px 16px;margin:8px 0 20px;max-width:960px;overflow-x:auto;line-height:1.6}.honeill-vcd-code code{display:block;background:none;padding:0;margin:0;font-size:13px;white-space:pre}.honeill-vcd-commands code{margin-right:4px}.honeill-vcd-section{margin-top:28px}');
+    wp_add_inline_style('honeill-visitor-country-detection', '.honeill-vcd-actions,.honeill-vcd-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 16px}.honeill-vcd-actions form,.honeill-vcd-inline form{display:inline;margin:0}.honeill-vcd-actions .submit,.honeill-vcd-inline .submit{margin:0;padding:0}.honeill-vcd-code{background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:12px 16px;margin:8px 0 20px;max-width:960px;overflow-x:auto;line-height:1.6}.honeill-vcd-code code{display:block;background:none;padding:0;margin:0;font-size:13px;white-space:pre}.honeill-vcd-commands code{margin-right:4px}.honeill-vcd-section{margin-top:28px}.honeill-vcd-busy{margin:0 0 16px;font-weight:600}.honeill-vcd-busy:empty{margin:0}');
     wp_register_script('honeill-visitor-country-detection', '', array(), HONEILL_VISITOR_COUNTRY_DETECTION_VERSION, true);
     wp_enqueue_script('honeill-visitor-country-detection');
-    wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(f&&f.getAttribute&&f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();}});"
+    wp_add_inline_script('honeill-visitor-country-detection', "document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.getAttribute){return;}if(f.getAttribute('data-confirm')&&!window.confirm(f.getAttribute('data-confirm'))){e.preventDefault();return;}var m=f.getAttribute('data-busy');if(!m){return;}if(f.getAttribute('data-sent')){e.preventDefault();return;}f.setAttribute('data-sent','1');var s=document.getElementById('honeill-vcd-busy');if(s){s.textContent=m;}var b=f.querySelector('[type=submit]');if(b){b.setAttribute('aria-disabled','true');b.classList.add('disabled');}});window.addEventListener('pageshow',function(e){if(!e.persisted){return;}document.querySelectorAll('form[data-sent]').forEach(function(f){f.removeAttribute('data-sent');var b=f.querySelector('[type=submit]');if(b){b.removeAttribute('aria-disabled');b.classList.remove('disabled');}});var s=document.getElementById('honeill-vcd-busy');if(s){s.textContent='';}});"
         . "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}var t=document.getElementById(b.getAttribute('data-copy'));var s=b.parentNode.querySelector('.honeill-vcd-copied');var done=function(){if(s){s.textContent=" . wp_json_encode(__('Copied.', 'honeill-visitor-country-detection')) . ";}};if(navigator.clipboard){navigator.clipboard.writeText(t.value).then(done);}else{t.select();document.execCommand('copy');done();}});");
 }
 
@@ -1279,7 +1450,7 @@ function honeill_visitor_country_detection_valid_key($key) {
 
 add_action('admin_post_honeill_visitor_country_detection_save', 'honeill_visitor_country_detection_handle_save');
 function honeill_visitor_country_detection_handle_save() {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can(honeill_visitor_country_detection_licence_cap())) {
         wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
     }
     check_admin_referer('honeill_visitor_country_detection_save');
@@ -1298,11 +1469,11 @@ function honeill_visitor_country_detection_handle_save() {
     $account_id = $raw_id !== null ? preg_replace('/\D/', '', $raw_id) : null;
 
     if ($account_id !== null) {
-        update_option('honeill_visitor_country_detection_account_id', $account_id, false);
+        honeill_visitor_country_detection_set('account_id', $account_id, false);
     }
 
     if ($submitted !== '') {
-        update_option('honeill_visitor_country_detection_license_key', $submitted, false);
+        honeill_visitor_country_detection_set('license_key', $submitted, false);
     }
 
     if (honeill_visitor_country_detection_license_key() !== '' && ($submitted !== '' || $account_id !== null)) {
@@ -1319,17 +1490,17 @@ function honeill_visitor_country_detection_handle_save() {
 
 add_action('admin_post_honeill_visitor_country_detection_remove', 'honeill_visitor_country_detection_handle_remove');
 function honeill_visitor_country_detection_handle_remove() {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can(honeill_visitor_country_detection_licence_cap())) {
         wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
     }
     check_admin_referer('honeill_visitor_country_detection_remove');
 
-    delete_option('honeill_visitor_country_detection_license_key');
+    honeill_visitor_country_detection_delete('license_key');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_refresh');
     wp_clear_scheduled_hook('honeill_visitor_country_detection_switch');
     // Without a licence there's no right to keep MaxMind's data, so the database goes too.
     honeill_visitor_country_detection_delete_database();
-    delete_option('honeill_visitor_country_detection_last_error');
+    honeill_visitor_country_detection_delete('last_error');
     honeill_visitor_country_detection_set_notice('removed');
 
     wp_safe_redirect(honeill_visitor_country_detection_settings_url());
@@ -1359,7 +1530,7 @@ function honeill_visitor_country_detection_handle_log() {
 
 add_action('admin_post_honeill_visitor_country_detection_update', 'honeill_visitor_country_detection_handle_update');
 function honeill_visitor_country_detection_handle_update() {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can(honeill_visitor_country_detection_licence_cap())) {
         wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
     }
     check_admin_referer('honeill_visitor_country_detection_update');
@@ -1380,9 +1551,11 @@ function honeill_visitor_country_detection_settings_page() {
     $id_by_const = defined('HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID') && HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID;
     $db          = honeill_visitor_country_detection_db_path();
     $has_db      = is_readable($db);
-    $updated     = (int) get_option('honeill_visitor_country_detection_last_updated', 0);
-    $last_error  = get_option('honeill_visitor_country_detection_last_error', array());
+    $updated     = (int) honeill_visitor_country_detection_get('last_updated', 0);
+    $last_error  = honeill_visitor_country_detection_get('last_error', array());
     $next        = wp_next_scheduled('honeill_visitor_country_detection_refresh');
+    $network     = honeill_visitor_country_detection_network_wide();
+    $can_licence = current_user_can(honeill_visitor_country_detection_licence_cap());
 
     $notice = get_transient('honeill_visitor_country_detection_notice_' . get_current_user_id());
     if ($notice) {
@@ -1434,73 +1607,15 @@ function honeill_visitor_country_detection_settings_page() {
         echo '<div class="notice notice-error"><p>' . esc_html(sprintf(__('The database hasn\'t been updated for %1$d days. MaxMind\'s licence doesn\'t allow an outdated database to be kept for more than %2$d days after a newer one is released, so it will be deleted then. Check "Last update failed" below and fix the problem, then click "Update database now".', 'honeill-visitor-country-detection'), $age, HONEILL_VISITOR_COUNTRY_DETECTION_MAX_AGE_DAYS)) . '</p></div>';
     }
 
-    if ($key !== '' && $account_id === '') {
+    if ($can_licence && $key !== '' && $account_id === '') {
         echo '<div class="notice notice-warning"><p>' . esc_html__('Add your MaxMind account ID below. Without it the plugin uses MaxMind\'s older download method, which sends the licence key in the URL and may stop working.', 'honeill-visitor-country-detection') . '</p></div>';
     }
 
-    // Intro + how to get a key.
-    echo '<p>' . esc_html__('Enter your MaxMind account ID and licence key. The plugin downloads the GeoLite2 country database immediately and refreshes it automatically every week — you never download or upload anything by hand.', 'honeill-visitor-country-detection') . '</p>';
-    echo '<p>' . wp_kses_post(sprintf(
-        /* translators: %s: URL to MaxMind sign-up page */
-        __('No key yet? Create a free MaxMind account, then generate a licence key under Account → Manage License Keys (your account ID is shown on the same page): <a href="%s" target="_blank" rel="noopener">maxmind.com</a>.', 'honeill-visitor-country-detection'),
-        'https://www.maxmind.com/en/geolite2/signup'
-    )) . '</p>';
-
-    // Credentials form.
-    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    wp_nonce_field('honeill_visitor_country_detection_save');
-    echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_save">';
-    echo '<table class="form-table" role="presentation">';
-
-    echo '<tr><th scope="row"><label for="honeill_visitor_country_detection_account_id">' . esc_html__('MaxMind account ID', 'honeill-visitor-country-detection') . '</label></th><td>';
-    if ($id_by_const) {
-        echo '<p><code>' . esc_html__('Set via the HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID constant in wp-config.php.', 'honeill-visitor-country-detection') . '</code></p>';
-    } else {
-        echo '<input name="honeill_visitor_country_detection_account_id" id="honeill_visitor_country_detection_account_id" type="text" inputmode="numeric" class="regular-text" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-describedby="honeill_visitor_country_detection_account_id_help" value="' . esc_attr($account_id) . '">';
-        echo '<p class="description" id="honeill_visitor_country_detection_account_id_help">' . esc_html__('Numbers only, from your MaxMind account page.', 'honeill-visitor-country-detection') . '</p>';
+    if ($network) {
+        echo '<p>' . esc_html__('This plugin is network-activated, so every site on the network shares one MaxMind licence and one database, kept up to date from the main site.', 'honeill-visitor-country-detection') . ($can_licence ? '' : ' ' . esc_html__('Only a network administrator can change the licence or update the database.', 'honeill-visitor-country-detection')) . '</p>';
     }
-    echo '</td></tr>';
-
-    echo '<tr><th scope="row"><label for="honeill_visitor_country_detection_license_key">' . esc_html__('MaxMind licence key', 'honeill-visitor-country-detection') . '</label></th><td>';
-    if ($by_const) {
-        echo '<p><code>' . esc_html__('Set via the HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY constant in wp-config.php.', 'honeill-visitor-country-detection') . '</code></p>';
-    } else {
-        $has_key = $key !== '';
-        // Write-only: never render the saved key back to the browser; show a masked hint only.
-        $placeholder = $has_key ? '••••••••' . substr($key, -4) : '';
-        echo '<input name="honeill_visitor_country_detection_license_key" id="honeill_visitor_country_detection_license_key" type="password" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" spellcheck="false" aria-describedby="honeill_visitor_country_detection_license_key_help" value="" placeholder="' . esc_attr($placeholder) . '">';
-        // Browsers and password managers must never fill this with a WordPress login (it is sent to MaxMind).
-        if ($has_key) {
-            echo '<p class="description" id="honeill_visitor_country_detection_license_key_help">' . esc_html__('A key is saved. Leave blank to keep it, or paste a new key to replace it.', 'honeill-visitor-country-detection') . '</p>';
-        } else {
-            echo '<p class="description" id="honeill_visitor_country_detection_license_key_help">' . esc_html__('Saving a key downloads the database right away.', 'honeill-visitor-country-detection') . '</p>';
-        }
-    }
-    echo '</td></tr></table>';
-    if (!$by_const || !$id_by_const) {
-        submit_button(__('Save & download database', 'honeill-visitor-country-detection'));
-    }
-    echo '</form>';
-
-    // Manual refresh + remove buttons.
-    if ($key !== '') {
-        echo '<div class="honeill-vcd-actions">';
-
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline">';
-        wp_nonce_field('honeill_visitor_country_detection_update');
-        echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_update">';
-        submit_button(__('Update database now', 'honeill-visitor-country-detection'), 'secondary', 'submit', false);
-        echo '</form>';
-
-        if (!$by_const) {
-            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" data-confirm="' . esc_attr__('Remove the licence key? The downloaded database is deleted too, because MaxMind\'s licence doesn\'t allow keeping it without one.', 'honeill-visitor-country-detection') . '">';
-            wp_nonce_field('honeill_visitor_country_detection_remove');
-            echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_remove">';
-            submit_button(__('Remove key and delete the database', 'honeill-visitor-country-detection'), 'delete', 'submit', false);
-            echo '</form>';
-        }
-
-        echo '</div>';
+    if ($can_licence) {
+        honeill_visitor_country_detection_licence_forms($key, $account_id, $by_const, $id_by_const);
     }
 
     // Status table.
@@ -1519,7 +1634,7 @@ function honeill_visitor_country_detection_settings_page() {
     if ($has_db) {
         $size = size_format((int) filesize($db));
         /* translators: 1: file size, 2: age in days. */
-        honeill_visitor_country_detection_status_row(__('Database', 'honeill-visitor-country-detection'), sprintf(_n('Installed (%1$s, downloaded %2$d day ago)', 'Installed (%1$s, downloaded %2$d days ago)', (int) $age, 'honeill-visitor-country-detection'), $size, (int) $age));
+        honeill_visitor_country_detection_status_row(__('Database', 'honeill-visitor-country-detection'), sprintf(_n('Installed (%1$s, MaxMind data %2$d day old)', 'Installed (%1$s, MaxMind data %2$d days old)', (int) $age, 'honeill-visitor-country-detection'), $size, (int) $age));
         $when = $updated ? wp_date(get_option('date_format') . ' ' . get_option('time_format'), $updated) : '';
         if ($when) {
             honeill_visitor_country_detection_status_row(__('Last updated', 'honeill-visitor-country-detection'), $when);
@@ -1539,6 +1654,9 @@ function honeill_visitor_country_detection_settings_page() {
         __('Next automatic update', 'honeill-visitor-country-detection'),
         $next ? wp_date(get_option('date_format') . ' ' . get_option('time_format'), $next) : __('Not scheduled', 'honeill-visitor-country-detection')
     );
+    if ($network) {
+        honeill_visitor_country_detection_status_row(__('Shared across the network', 'honeill-visitor-country-detection'), __('Yes, updated from the main site', 'honeill-visitor-country-detection'));
+    }
     honeill_visitor_country_detection_status_row(
         __('zlib extension', 'honeill-visitor-country-detection'),
         function_exists('gzopen') ? __('Available', 'honeill-visitor-country-detection') : __('Missing (downloads will fail)', 'honeill-visitor-country-detection')
@@ -1562,11 +1680,11 @@ function honeill_visitor_country_detection_settings_page() {
     echo '</tbody></table>';
 
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="honeill-vcd-inline">';
-    wp_nonce_field('honeill_visitor_country_detection_lookup');
+    honeill_visitor_country_detection_nonce_field('honeill_visitor_country_detection_lookup');
     echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_lookup">';
     echo '<label for="honeill_visitor_country_detection_test_ip">' . esc_html__('Look up any IP address', 'honeill-visitor-country-detection') . '</label>';
     echo '<input id="honeill_visitor_country_detection_test_ip" name="ip" type="text" class="regular-text" inputmode="text" autocomplete="off" placeholder="81.2.69.160">';
-    submit_button(__('Look up', 'honeill-visitor-country-detection'), 'secondary', 'submit', false);
+    submit_button(__('Look up', 'honeill-visitor-country-detection'), 'secondary', '', false);
     echo '</form>';
 
     // Developer usage.
@@ -1585,11 +1703,11 @@ function honeill_visitor_country_detection_settings_page() {
     echo '<pre class="honeill-vcd-code"><code>' . esc_html("wp honeill-country status\nwp honeill-country update\nwp honeill-country lookup 81.2.69.160\nwp honeill-country log") . '</code></pre>';
 
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-    wp_nonce_field('honeill_visitor_country_detection_cache');
+    honeill_visitor_country_detection_nonce_field('honeill_visitor_country_detection_cache');
     echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_cache">';
     echo '<p><label><input type="checkbox" name="no_page_cache" value="1"' . checked(honeill_visitor_country_detection_prevents_page_cache(), true, false) . ' aria-describedby="honeill_visitor_country_detection_cache_help"> ' . esc_html__('Stop pages that read the country in PHP from being page-cached', 'honeill-visitor-country-detection') . '</label></p>';
     echo '<p class="description" id="honeill_visitor_country_detection_cache_help">' . esc_html__('Off by default. Turn it on if your theme shows different content by country in PHP on pages a page cache stores. Those pages are then built for every visit (slower, but always right). Not needed for the blocks, the shortcode or the REST endpoint, which are always safe.', 'honeill-visitor-country-detection') . '</p>';
-    submit_button(__('Save', 'honeill-visitor-country-detection'), 'secondary', 'submit', false);
+    submit_button(__('Save', 'honeill-visitor-country-detection'), 'secondary', '', false);
     echo '</form>';
 
     echo '<h2 class="honeill-vcd-section">' . esc_html__('Usage statistics', 'honeill-visitor-country-detection') . '</h2>';
@@ -1687,7 +1805,85 @@ function honeill_visitor_country_detection_settings_tabs() {
     return $tabs;
 }
 
+/** A nonce field without the id wp_nonce_field() gives it, so the forms on one screen don't repeat an id. */
+function honeill_visitor_country_detection_nonce_field($action) {
+    echo '<input type="hidden" name="_wpnonce" value="' . esc_attr(wp_create_nonce($action)) . '">';
+}
+
 /** One status row. $value is escaped here unless $raw (caller already escaped HTML in it). */
 function honeill_visitor_country_detection_status_row($label, $value, $raw = false) {
     echo '<tr><th scope="row" style="width:200px">' . esc_html($label) . '</th><td>' . ($raw ? wp_kses_post($value) : esc_html($value)) . '</td></tr>';
+}
+
+/** The licence fields and the update and remove buttons, for whoever may change them. */
+function honeill_visitor_country_detection_licence_forms($key, $account_id, $by_const, $id_by_const) {
+    // Intro + how to get a key.
+    echo '<p>' . esc_html__('Enter your MaxMind account ID and licence key. The plugin downloads the GeoLite2 country database immediately and refreshes it automatically every week — you never download or upload anything by hand.', 'honeill-visitor-country-detection') . '</p>';
+    echo '<p>' . wp_kses_post(sprintf(
+        /* translators: 1: URL to MaxMind sign-up page, 2: "(opens in a new tab)". */
+        __('No key yet? Create a free MaxMind account, then generate a licence key under Account → Manage License Keys (your account ID is shown on the same page): <a href="%1$s" target="_blank" rel="noopener">maxmind.com<span class="screen-reader-text"> %2$s</span></a>.', 'honeill-visitor-country-detection'),
+        'https://www.maxmind.com/en/geolite2/signup',
+        /* translators: Hidden accessibility text. */
+        esc_html__('(opens in a new tab)', 'honeill-visitor-country-detection')
+    )) . '</p>';
+
+    $busy = __('Downloading the database. This can take a minute…', 'honeill-visitor-country-detection');
+
+    // Credentials form.
+    echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-busy="' . esc_attr($busy) . '">';
+    honeill_visitor_country_detection_nonce_field('honeill_visitor_country_detection_save');
+    echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_save">';
+    echo '<table class="form-table" role="presentation">';
+
+    echo '<tr><th scope="row"><label for="honeill_visitor_country_detection_account_id">' . esc_html__('MaxMind account ID', 'honeill-visitor-country-detection') . '</label></th><td>';
+    if ($id_by_const) {
+        echo '<p><code>' . esc_html__('Set via the HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID constant in wp-config.php.', 'honeill-visitor-country-detection') . '</code></p>';
+    } else {
+        echo '<input name="honeill_visitor_country_detection_account_id" id="honeill_visitor_country_detection_account_id" type="text" inputmode="numeric" class="regular-text" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-describedby="honeill_visitor_country_detection_account_id_help" value="' . esc_attr($account_id) . '">';
+        echo '<p class="description" id="honeill_visitor_country_detection_account_id_help">' . esc_html__('Numbers only, from your MaxMind account page.', 'honeill-visitor-country-detection') . '</p>';
+    }
+    echo '</td></tr>';
+
+    echo '<tr><th scope="row"><label for="honeill_visitor_country_detection_license_key">' . esc_html__('MaxMind licence key', 'honeill-visitor-country-detection') . '</label></th><td>';
+    if ($by_const) {
+        echo '<p><code>' . esc_html__('Set via the HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY constant in wp-config.php.', 'honeill-visitor-country-detection') . '</code></p>';
+    } else {
+        $has_key = $key !== '';
+        // Write-only: never render the saved key back to the browser; show a masked hint only.
+        $placeholder = $has_key ? '••••••••' . substr($key, -4) : '';
+        echo '<input name="honeill_visitor_country_detection_license_key" id="honeill_visitor_country_detection_license_key" type="password" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" spellcheck="false" aria-describedby="honeill_visitor_country_detection_license_key_help" value="" placeholder="' . esc_attr($placeholder) . '">';
+        // Browsers and password managers must never fill this with a WordPress login (it is sent to MaxMind).
+        if ($has_key) {
+            echo '<p class="description" id="honeill_visitor_country_detection_license_key_help">' . esc_html__('A key is saved. Leave blank to keep it, or paste a new key to replace it.', 'honeill-visitor-country-detection') . '</p>';
+        } else {
+            echo '<p class="description" id="honeill_visitor_country_detection_license_key_help">' . esc_html__('Saving a key downloads the database right away.', 'honeill-visitor-country-detection') . '</p>';
+        }
+    }
+    echo '</td></tr></table>';
+    if (!$by_const || !$id_by_const) {
+        submit_button(__('Save & download database', 'honeill-visitor-country-detection'));
+    }
+    echo '</form>';
+
+    // Manual refresh + remove buttons.
+    if ($key !== '') {
+        echo '<div class="honeill-vcd-actions">';
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" data-busy="' . esc_attr($busy) . '">';
+        honeill_visitor_country_detection_nonce_field('honeill_visitor_country_detection_update');
+        echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_update">';
+        submit_button(__('Update database now', 'honeill-visitor-country-detection'), 'secondary', '', false);
+        echo '</form>';
+
+        if (!$by_const) {
+            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline" data-confirm="' . esc_attr__('Remove the licence key? The downloaded database is deleted too, because MaxMind\'s licence doesn\'t allow keeping it without one.', 'honeill-visitor-country-detection') . '">';
+            honeill_visitor_country_detection_nonce_field('honeill_visitor_country_detection_remove');
+            echo '<input type="hidden" name="action" value="honeill_visitor_country_detection_remove">';
+            submit_button(__('Remove key and delete the database', 'honeill-visitor-country-detection'), 'delete', '', false);
+            echo '</form>';
+        }
+
+        echo '</div>';
+    }
+    echo '<p role="status" id="honeill-vcd-busy" class="honeill-vcd-busy"></p>';
 }

@@ -84,7 +84,18 @@ define( 'HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY', 'your-key' );
 
 The GeoLite2 database is **not** bundled, because MaxMind's licence doesn't allow redistribution. Each site downloads its own copy with its own key.
 
-MaxMind's licence also requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin measures age from MaxMind's own build date, warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the key is removed or the plugin is deactivated (reactivating downloads it again). Leftover temporary download files are cleaned up after an hour.
+### Multisite
+
+Network-activated, the whole network shares one licence and one database (#14):
+
+- The licence and database settings (`license_key`, `account_id`, `folder`, `file`, `build_epoch`, `last_updated`, `last_error`, `edition`) are network options, and the file lives under the main site's uploads folder.
+- Only the main site schedules updates and decides the edition, so network-activate the City add-on too.
+- Changing the licence or updating needs `manage_network_options`; site administrators see the status and the test lookup.
+- On each site's next admin load or daily check, the main site's existing licence and database become the network's, and other sites' own copies, keys and schedules are removed (MaxMind's licence allows no spare copies). Network deactivation deletes the shared copy.
+
+Activated site by site, each site keeps its own licence and database, as on a single site.
+
+MaxMind's licence also requires outdated databases to be deleted within 30 days of a newer release, and every copy to be deleted when the licence ends. The plugin measures age from MaxMind's own build date, warns after 14 days without a successful update, stops using and deletes the database after 30, and deletes it when the key is removed or the plugin is deactivated (reactivating downloads it again). While a key is set and no database is installed, it tries a background download at most once an hour. Leftover temporary download files are cleaned up after an hour.
 
 ## Security model
 
@@ -92,7 +103,7 @@ MaxMind's licence also requires outdated databases to be deleted within 30 days 
   - Add your own CDN or load balancer: `honeill_visitor_country_detection_trusted_proxies` (array of CIDR strings)
   - Replace the IP entirely: `honeill_visitor_country_detection_client_ip`
 - **Licensed file:** it is stored in `wp-content/uploads` under a random folder *and* file name, and blocked by `.htaccess` on Apache. It has no guessable URL, even on servers that list folder contents.
-- **Downloads:** MaxMind's current endpoint is used with HTTP Basic auth, so the key is never put in a URL. The storage redirect is followed without credentials. Size and unpacked size are capped, and free disk space is checked first. The archive is streamed to disk and unpacked a chunk at a time without Phar, so memory use stays small even for the City database. Every download is opened and checked to be the edition asked for before it atomically replaces the current one.
+- **Downloads:** MaxMind's current endpoint is used with HTTP Basic auth, so the key is never put in a URL. The storage redirect is followed without credentials. Size and unpacked size are capped, and free disk space is checked first. The archive is streamed to disk and unpacked a chunk at a time without Phar, so memory use stays small even for the City database. Every download is checked against the SHA-256 MaxMind publishes for it (`suffix=tar.gz.sha256`, fetched first and again on a mismatch in case a release landed in between), then opened and checked to be the edition asked for, before it atomically replaces the current one (#15).
 - The licence key is write-only in the admin and scrubbed from every error message.
 
 - **Privacy:** visitor IPs are looked up on the server and never stored or sent anywhere. Cache keys are a salted `wp_hash()` of the IP, not a reversible MD5. Suggested privacy policy text is added for the site owner.
@@ -111,7 +122,7 @@ Logic and Public API contract checks that don't need WordPress run with `php tes
 honeill-visitor-country-detection.php   main plugin file
 includes/logger.php                     activity and error log (shared Honeill logger)
 includes/telemetry.php                  opt-in usage statistics
-uninstall.php                           removes options, schedule, log table and database (every site on multisite)
+uninstall.php                           removes options, schedule, log table and database (every site on multisite, and the network's shared copy)
 vendor/                                 maxmind-db/reader + Composer autoloader
 readme.txt                              WordPress.org readme (changelog lives here)
 tests/run.php                           logic checks (not shipped)

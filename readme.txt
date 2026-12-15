@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.0
+Stable tag: 1.11.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -136,7 +136,17 @@ Settings → Honeill Visitor Country Detection → Diagnostics. It records error
 
 On the Help tab under Settings → Honeill Visitor Country Detection: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
 
+== Screenshots ==
+
+1. Settings: your MaxMind account ID and licence key, the status of the database, and "Check it works".
+2. Diagnostics: a log of anything that went wrong, such as a rejected licence key, with what to do about it.
+3. Help: getting started, every setting explained, troubleshooting, privacy and everything for developers.
+4. Site Health says when something has gone wrong and links to the log.
+
 == Changelog ==
+
+= 1.11.1 =
+* The plugin's page on WordPress.org now has screenshots. Nothing in the plugin itself has changed.
 
 = 1.11.0 =
 * Fixed: the optional feature counts now report Cloudflare as where locations come from when Cloudflare supplies your visitors' countries. They reported the database, or nothing, before. Only the statistics were wrong: visitors were always located correctly.
@@ -259,6 +269,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.1 =
+Adds screenshots to the plugin's page on WordPress.org. Nothing in the plugin itself has changed.
 
 = 1.11.0 =
 Corrects the optional usage statistics for sites behind Cloudflare and saves a database query on pages that read the visitor's country. Nothing needs doing.

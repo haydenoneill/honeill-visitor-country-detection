@@ -67,7 +67,7 @@ function honeill_vcd_uninstall_site($folder = null) {
             ));
         }
 
-        foreach (array('version', 'license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition', 'no_page_cache', 'network', 'lookups', 'log_db', 'log_level', 'telemetry', 'telemetry_counts', 'telemetry_forget', 'install_id') as $option) {
+        foreach (array('version', 'license_key', 'account_id', 'folder', 'file', 'build_epoch', 'last_updated', 'last_error', 'edition', 'no_page_cache', 'network', 'lookups', 'cloudflare_day', 'old_names_day', 'log_db', 'log_level', 'telemetry', 'telemetry_counts', 'telemetry_counts_list', 'telemetry_counts_asked', 'telemetry_forget', 'install_id') as $option) {
             delete_option($prefix . '_' . $option);
         }
         foreach (array('refresh', 'licence_check', 'switch', 'telemetry_send', 'telemetry_forget') as $hook) {

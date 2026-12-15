@@ -134,11 +134,34 @@ if (!empty($renamed['site_options'])) {
     check('upgrade: a network\'s shared settings move too', $network);
     $GLOBALS['upgrade_multisite'] = false;
 }
+$GLOBALS['options'] = array('honeill_vcd_telemetry_counts' => 'yes');
+honeill_vcd_upgrade();
+check('upgrade: a site already sharing feature counts is recorded as having agreed to the first list', get_option('honeill_vcd_telemetry_counts_list') === 1 && !empty($GLOBALS['upgrade_autoload']['honeill_vcd_telemetry_counts_list']));
+$GLOBALS['options'] = array();
+honeill_vcd_upgrade();
+check('upgrade: a site sharing nothing gets list 0, so the option always exists', get_option('honeill_vcd_telemetry_counts_list') === 0);
+$GLOBALS['options'] = array('honeill_vcd_telemetry_counts' => 'yes', 'honeill_vcd_telemetry_counts_list' => 2);
+honeill_vcd_upgrade();
+check('upgrade: a later yes to added counts is never wound back', get_option('honeill_vcd_telemetry_counts_list') === 2);
+$old_counts = array_search('honeill_vcd_telemetry_counts', $renamed['options'], true);
+if ($old_counts !== false) {
+    $GLOBALS['options'] = array($old_counts => 'yes');
+    honeill_vcd_upgrade();
+    check('upgrade: a yes saved under the old name is moved first, then recorded as the first list', get_option('honeill_vcd_telemetry_counts') === 'yes' && get_option('honeill_vcd_telemetry_counts_list') === 1);
+}
 $GLOBALS['options'] = array('honeill_visitor_country_detection_version' => '1.9.0');
 $GLOBALS['upgrade_cron'] = array();
 wp_schedule_event(5000, 'honeill_visitor_country_detection_weekly', 'honeill_visitor_country_detection_refresh');
 honeill_vcd_upgrade();
 check('upgrade: the weekly download keeps its time and moves to WordPress\'s own weekly schedule', wp_next_scheduled('honeill_visitor_country_detection_refresh') === false && wp_next_scheduled('honeill_vcd_refresh') === 5000 && $GLOBALS['upgrade_cron'][5000]['honeill_vcd_refresh'][md5(serialize(array()))]['schedule'] === 'weekly');
 check('upgrade: the old version marker is removed', !isset($GLOBALS['options']['honeill_visitor_country_detection_version']));
+$GLOBALS['options'] = array('honeill_vcd_version' => '1.10.0');
+$GLOBALS['upgrade_autoload'] = array();
+honeill_vcd_upgrade();
+$loaded = wp_load_alloptions();
+check('upgrade: the options read on visitor requests exist and load with the others', isset($loaded['honeill_vcd_no_page_cache'], $loaded['honeill_vcd_old_names_day'], $loaded['honeill_vcd_telemetry_counts_list']) && $loaded['honeill_vcd_no_page_cache'] === '');
+$GLOBALS['options'] = array('honeill_vcd_version' => '1.10.0', 'honeill_vcd_no_page_cache' => '1');
+honeill_vcd_upgrade();
+check('upgrade: a page-cache switch that is on stays on', get_option('honeill_vcd_no_page_cache') === '1');
 
 exit($failures ? 1 : 0);

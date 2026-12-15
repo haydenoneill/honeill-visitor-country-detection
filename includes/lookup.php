@@ -206,6 +206,7 @@ function honeill_vcd_visitor() {
 
     $visitor = array('country' => '', 'continent' => '', 'in_eu' => false);
     $ip = honeill_vcd_client_ip();
+    $looked_up = false;
 
     // Opt-in: this response now depends on the visitor, so page caches must not store it.
     if (honeill_vcd_prevents_page_cache() && !is_admin()) {
@@ -224,7 +225,7 @@ function honeill_vcd_visitor() {
             $visitor = $cached;
         } else {
             $visitor = honeill_vcd_lookup($ip);
-            honeill_vcd_count_lookup();
+            $looked_up = true;
             if (honeill_vcd_reader()) { // never cache "unknown" just because no database is installed yet
                 wp_cache_set($cache_key, $visitor, 'honeill_vcd', 10 * MINUTE_IN_SECONDS);
             }
@@ -233,12 +234,17 @@ function honeill_vcd_visitor() {
     }
 
     $resolved = honeill_vcd_resolve();
+    $cloudflare = false;
     if ($resolved['cloudflare'] && !empty($_SERVER['HTTP_CF_IPCOUNTRY'])) {
         $code = strtoupper(sanitize_text_field(wp_unslash($_SERVER['HTTP_CF_IPCOUNTRY'])));
         if (preg_match('/^[A-Z]{2}$/', $code) && !in_array($code, array('XX', 'T1'), true)) {
             $visitor['country'] = $code;
             $visitor['in_eu'] = in_array($code, honeill_vcd_eu_countries(), true);
+            $cloudflare = true;
         }
+    }
+    if ($looked_up) {
+        honeill_vcd_count_lookup($cloudflare);
     }
 
     return $visitor;
@@ -248,8 +254,10 @@ function honeill_vcd_visitor() {
  * Roughly how many visitors are located, for the optional feature counts. Sampled: one real lookup
  * in 20 adds 20, so a busy site writes about 20 times less often, and nothing at all is written
  * unless the site agreed to share feature counts. Daily totals, last 8 days only; no IPs or places.
+ * When Cloudflare supplied that visitor's country, the day is noted too (the date only), so the
+ * counts can say where locations come from.
  */
-function honeill_vcd_count_lookup() {
+function honeill_vcd_count_lookup($cloudflare = false) {
     if (wp_rand(1, 20) !== 1 || !Honeill_VCD_Telemetry::shares_counts()) {
         return;
     }
@@ -259,6 +267,21 @@ function honeill_vcd_count_lookup() {
     $days[$today] = (int) ($days[$today] ?? 0) + 20;
     ksort($days);
     update_option('honeill_vcd_lookups', array_slice($days, -8, null, true), false);
+    if ($cloudflare) {
+        update_option('honeill_vcd_cloudflare_day', $today, false);
+    }
+}
+
+/**
+ * Where visitors' countries come from, for the feature counts. Cloudflare's country wins over the
+ * database's whenever it is there (honeill_vcd_visitor()), so it is the source if it was used in the
+ * last 30 days.
+ */
+function honeill_vcd_source($cloudflare_day, $has_database) {
+    if ($cloudflare_day > gmdate('Ymd', time() - 30 * DAY_IN_SECONDS)) {
+        return 'cloudflare';
+    }
+    return $has_database ? 'maxmind' : 'none';
 }
 
 add_filter('honeill_vcd_telemetry_metrics', 'honeill_vcd_telemetry_metrics');
@@ -280,7 +303,7 @@ function honeill_vcd_telemetry_metrics($metrics) {
     }
     return array_merge((array) $metrics, array(
         'edition' => $installed === 'GeoLite2-City' ? 'city' : 'country',
-        'source' => honeill_vcd_reader() ? 'maxmind' : 'none',
+        'source' => honeill_vcd_source((string) get_option('honeill_vcd_cloudflare_day', ''), (bool) honeill_vcd_reader()),
         'lookups_7d' => $located,
         'database_age_days' => $updated ? (int) floor((time() - $updated) / DAY_IN_SECONDS) : 0,
     ));

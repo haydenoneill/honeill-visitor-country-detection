@@ -82,15 +82,26 @@ function honeill_vcd_upgrade() {
     }
     delete_option('honeill_visitor_country_detection_version');
 
-    // The file name and build date are read on every visitor lookup, so they load with the other options. The licence key never does.
+    // Read on visitor requests, so both have to exist: the page-cache switch (until it was first saved, finding it
+    // missing cost every visitor lookup a query) and the day a name from before 1.10.0 was last used.
+    add_option('honeill_vcd_no_page_cache', '', '', true);
+    add_option('honeill_vcd_old_names_day', '', '', true);
+
+    // The file name and build date are read on every visitor lookup too, so they load with the other options. The licence key never does.
     if (function_exists('wp_set_option_autoload_values')) {
         wp_set_option_autoload_values(array(
             'honeill_vcd_license_key' => false,
             'honeill_vcd_last_updated' => false,
             'honeill_vcd_file' => true,
             'honeill_vcd_build_epoch' => true,
+            'honeill_vcd_no_page_cache' => true,
         ));
     }
+
+    // Which list of feature counts the site agreed to (includes/telemetry.php). A plugin asks before noting a
+    // count on a visitor request, so it has to exist and load with the other options. A yes from before the
+    // lists were numbered covers the first.
+    add_option('honeill_vcd_telemetry_counts_list', get_option('honeill_vcd_telemetry_counts') === 'yes' ? 1 : 0, '', true);
 
     // The log level is read on every log call, so it has to exist and load with the other options.
     $level = get_option('honeill_vcd_log_level', array('level' => 2));

@@ -29,6 +29,53 @@ function honeill_vcd_do_old_action($name) {
     do_action_deprecated('honeill_visitor_country_detection_' . $name, array(), '1.10.0', 'honeill_vcd_' . $name);
 }
 
+/**
+ * Notes that something on the site used one of these names today, so the old names are only removed
+ * once nobody relies on them. The date only — never which name, what used it or how often — and only
+ * when the site agreed to share this feature count. Both options it reads load with the others, so a
+ * site that shares nothing pays no database query. Nothing here touches how the old names are answered.
+ */
+function honeill_vcd_note_old_name() {
+    $today = gmdate('Ymd');
+    if (get_option('honeill_vcd_old_names_day', '') !== $today && Honeill_VCD_Telemetry::shares_list(2)) {
+        update_option('honeill_vcd_old_names_day', $today, true);
+    }
+}
+
+// The old functions, and the old hooks callbacks are still attached to: WordPress announces each use.
+foreach (array('deprecated_function_run', 'deprecated_hook_run') as $honeill_vcd_name) {
+    add_action($honeill_vcd_name, static function ($name) {
+        if (strpos((string) $name, 'honeill_visitor_country_detection_') === 0) {
+            honeill_vcd_note_old_name();
+        }
+    });
+}
+unset($honeill_vcd_name);
+
+// The three old filters the plugin answers are left exactly as they are: WordPress (6.1 and later) keeps
+// its own tally of the filters a request applied, read here once the page is done.
+add_action('shutdown', static function () {
+    if (!function_exists('did_filter')) {
+        return;
+    }
+    foreach (array('country_code', 'continent_code', 'in_eu') as $name) {
+        if (did_filter('honeill_visitor_country_detection_' . $name)) {
+            honeill_vcd_note_old_name();
+            return;
+        }
+    }
+});
+
+// The feature count itself: yes or no for the last 30 days. An old wp-config constant counts too.
+add_filter('honeill_vcd_telemetry_metrics', static function ($metrics) {
+    if (!Honeill_VCD_Telemetry::shares_list(2)) {
+        return $metrics;
+    }
+    $lately = (string) get_option('honeill_vcd_old_names_day', '') > gmdate('Ymd', time() - 30 * DAY_IN_SECONDS);
+    $in_config = defined('HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY') || defined('HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID');
+    return array_merge((array) $metrics, array('old_names' => $lately || $in_config));
+});
+
 function honeill_visitor_country_detection_lookup($ip) {
     _deprecated_function(__FUNCTION__, '1.10.0', 'honeill_vcd_lookup()');
     return honeill_vcd_lookup($ip);

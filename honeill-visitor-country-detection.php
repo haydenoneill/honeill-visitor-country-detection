@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Honeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.10.0
+ * Version: 1.11.0
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const HONEILL_VCD_VERSION = '1.10.0';
+const HONEILL_VCD_VERSION = '1.11.0';
 const HONEILL_VCD_FILE = __FILE__;
 
 // MaxMind DB reader (pure PHP, no C extension required), shipped in /vendor.
@@ -37,9 +37,15 @@ require_once __DIR__ . '/includes/storage.php'; // before the logger: it names h
 require_once __DIR__ . '/includes/logger.php';
 Honeill_VCD_Logger::boot('honeill_vcd_secrets');
 require_once __DIR__ . '/includes/telemetry.php';
-Honeill_VCD_Telemetry::boot(__FILE__, HONEILL_VCD_VERSION, array('settings_page_honeill-visitor-country-detection'), static function () {
-    return __('which database is installed, how old it is and whether it is in use, and roughly how many visitors were located in the past week (a sampled count, never who or where)', 'honeill-visitor-country-detection');
-});
+// The feature counts, in the order they were added: a site that agreed to the first is asked again before it sends the second.
+Honeill_VCD_Telemetry::boot(__FILE__, HONEILL_VCD_VERSION, array('settings_page_honeill-visitor-country-detection'), array(
+    1 => static function () {
+        return __('which database is installed, how old it is and where locations come from (the database, Cloudflare or neither), and roughly how many visitors were located in the past week (a sampled count, never who or where)', 'honeill-visitor-country-detection');
+    },
+    2 => static function () {
+        return __('whether anything on the site still uses the names this plugin\'s functions, filters and wp-config constants had before version 1.10.0 (yes or no, never which or how often)', 'honeill-visitor-country-detection');
+    },
+));
 
 require_once __DIR__ . '/includes/lookup.php';
 require_once __DIR__ . '/includes/download.php';

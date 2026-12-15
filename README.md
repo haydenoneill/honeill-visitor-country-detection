@@ -123,7 +123,7 @@ Themes, other plugins and the [Visitor City Detection](https://github.com/hayden
 
 ### Names from before 1.10.0
 
-Until 1.10.0 every name used the full slug as its prefix. Those names still work, so a theme or add-on written for them doesn't break, and they are **deprecated**: use the `honeill_vcd_` names in new code, and move existing code across when you next touch it. They will only be removed in a major release, after every known site has moved.
+Until 1.10.0 every name used the full slug as its prefix. Those names still work, so a theme or add-on written for them doesn't break, and they are **deprecated**: use the `honeill_vcd_` names in new code, and move existing code across when you next touch it. They will only be removed in a major release, after every known site has moved. From 1.11.0, sites that agree to it share whether anything on them still uses one of these names (yes or no, nothing more), which is how that is judged.
 
 | Was | Now | While the old name is in use |
 |---|---|---|
@@ -158,7 +158,7 @@ Visitors' IP addresses are personal data. They are looked up on the site's own s
 
 ## Usage statistics (opt-in)
 
-Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author basic site information: the plugin version, a random ID for the site, the site address, WordPress/PHP/database versions, language, whether it's a multisite, user/post/page/media counts, the web server's name (without its version), the theme name and the PHP memory limit. The site address can identify a person or business, so it's treated as personal data. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. Opting out or deleting the plugin asks for the site's data to be erased, retrying for up to a day; anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt` and <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
+Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author basic site information: the plugin version, a random ID for the site, the site address, WordPress/PHP/database versions, language, whether it's a multisite, user/post/page/media counts, the web server's name (without its version), the theme name and the PHP memory limit. The site address can identify a person or business, so it's treated as personal data. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. When a version adds to those counts, a site that already agreed is asked again, with the addition named, and sends it only after a yes. Opting out or deleting the plugin asks for the site's data to be erased, retrying for up to a day; anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt` and <https://plugin-telemetry.haydenoneill.co.uk/privacy>. The code is in `includes/telemetry.php`.
 
 ## Development
 

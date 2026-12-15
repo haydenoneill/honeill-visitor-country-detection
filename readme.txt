@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.10.0
+Stable tag: 1.11.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,7 +72,7 @@ Optional usage statistics:
 * **Only if you opt in.** Honeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
 * **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
-* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, whether the database is in use, and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. Sites that agreed to usage statistics before feature counts existed are asked again, and send none unless they agree.
+* **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, where locations come from (the database, Cloudflare or neither), and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. From 1.11.0 there is one more: whether anything on the site still uses the names this plugin's functions, filters and `wp-config.php` constants had before 1.10.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
 * **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
 
 == Installation ==
@@ -137,6 +137,11 @@ Settings → Honeill Visitor Country Detection → Diagnostics. It records error
 On the Help tab under Settings → Honeill Visitor Country Detection: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
 
 == Changelog ==
+
+= 1.11.0 =
+* Fixed: the optional feature counts now report Cloudflare as where locations come from when Cloudflare supplies your visitors' countries. They reported the database, or nothing, before. Only the statistics were wrong: visitors were always located correctly.
+* Faster: the page-cache switch now loads with the site's other settings. Until it had been saved once, looking for it cost one database query on every page that reads the visitor's country.
+* New, and only with its own yes: one more feature count, whether anything on the site still uses the code names from before 1.10.0 (yes or no only). It tells the author when the old names can safely be retired. Sites that already share feature counts are asked once more and send it only if they agree; nothing changes for anyone else.
 
 = 1.10.0 =
 * New: a Help tab with getting started, every setting explained, troubleshooting, privacy and everything for developers in one place. The code examples and the page-cache switch moved there from the Settings tab, so that tab is now just your licence, the database status and "Check it works".
@@ -254,6 +259,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.0 =
+Corrects the optional usage statistics for sites behind Cloudflare and saves a database query on pages that read the visitor's country. Nothing needs doing.
 
 = 1.10.0 =
 Adds a Help tab. For developers, code names now start honeill_vcd_; the old names keep working, and saved settings move across automatically.

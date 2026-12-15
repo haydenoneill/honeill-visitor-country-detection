@@ -12,10 +12,12 @@ define('WEEK_IN_SECONDS', 604800);
 
 $GLOBALS['options'] = array();
 $GLOBALS['filters'] = array();
-function add_action(...$a) {}
+function add_action($hook = '', $cb = null, ...$a) { $GLOBALS['actions'][$hook][] = $cb; } // kept, and run only where a check below fires the action itself
+function do_action($hook, ...$args) { foreach ($GLOBALS['actions'][$hook] ?? array() as $cb) { $cb(...$args); } }
 function add_filter($hook, $cb) { $GLOBALS['filters'][$hook][] = $cb; }
 function plugin_basename($f) { return basename(dirname($f)) . '/' . basename($f); }
-function apply_filters($hook, $value, ...$args) { foreach ($GLOBALS['filters'][$hook] ?? array() as $cb) { $value = $cb($value, ...$args); } return $value; }
+function did_filter($hook) { return $GLOBALS['did_filter'][$hook] ?? 0; }
+function apply_filters($hook, $value, ...$args) { $GLOBALS['did_filter'][$hook] = did_filter($hook) + 1; foreach ($GLOBALS['filters'][$hook] ?? array() as $cb) { $value = $cb($value, ...$args); } return $value; }
 function remove_all_filters($hook) { unset($GLOBALS['filters'][$hook]); }
 function register_activation_hook(...$a) {}
 function register_deactivation_hook(...$a) {}
@@ -89,11 +91,13 @@ final class Honeill_VCD_Telemetry
 {
     public static function boot(...$a) {}
     public static function shares_counts() { return $GLOBALS['shares_counts'] ?? false; }
+    public static function shares_list($list) { return ($GLOBALS['shares_list'] ?? 0) >= $list && self::shares_counts(); }
 }
 
-function apply_filters_deprecated($hook, $args, $version, $replacement = '') { if (empty($GLOBALS['filters'][$hook])) { return $args[0]; } $GLOBALS['deprecated'][] = $hook; return apply_filters($hook, ...$args); }
-function do_action_deprecated($hook, $args, $version, $replacement = '') { $GLOBALS['deprecated'][] = $hook; }
-function _deprecated_function($function, $version, $replacement = '') { $GLOBALS['deprecated'][] = $function; }
+// As in WordPress: a deprecated hook is only run, and only announced, when something is attached to it.
+function apply_filters_deprecated($hook, $args, $version, $replacement = '') { if (empty($GLOBALS['filters'][$hook])) { return $args[0]; } $GLOBALS['deprecated'][] = $hook; do_action('deprecated_hook_run', $hook, $replacement, $version, ''); return apply_filters($hook, ...$args); }
+function do_action_deprecated($hook, $args, $version, $replacement = '') { if (empty($GLOBALS['old_actions'][$hook])) { return; } $GLOBALS['deprecated'][] = $hook; do_action('deprecated_hook_run', $hook, $replacement, $version, ''); }
+function _deprecated_function($function, $version, $replacement = '') { $GLOBALS['deprecated'][] = $function; do_action('deprecated_function_run', $function, $replacement, $version); }
 
 // The main file is run from here with the stand-in telemetry class above, so its own isn't loaded.
 $main = dirname(__DIR__) . '/honeill-visitor-country-detection.php';
@@ -104,9 +108,14 @@ $source = str_replace("require_once __DIR__ . '/includes/telemetry.php';", '', $
 $source = str_replace(array('__DIR__', '__FILE__'), array(var_export(dirname(__DIR__), true), var_export($main, true)), $source);
 eval('?>' . $source);
 
-// resolve_with() below runs this file again in a child process with a given $_SERVER.
+// resolve_with() and visitor_with() below run this file again in a child process with a given $_SERVER.
 if (defined('HONEILL_RESOLVE_ONLY')) {
     echo json_encode(honeill_vcd_resolve());
+    exit;
+}
+if (defined('HONEILL_VISITOR_ONLY')) {
+    $GLOBALS['shares_counts'] = true;
+    echo json_encode(array('visitor' => honeill_vcd_visitor(), 'lookups' => get_option('honeill_vcd_lookups', array()), 'cloudflare_day' => get_option('honeill_vcd_cloudflare_day', '')));
     exit;
 }
 
@@ -313,7 +322,74 @@ check('only the last 8 days are kept', count(get_option('honeill_vcd_lookups')),
 $m = honeill_vcd_telemetry_metrics(array());
 check('the weekly figure covers the last 7 days only', $m['lookups_7d'], 6 * 100 + 20);
 check('metrics name only the agreed keys', array_keys($m), array('edition', 'source', 'lookups_7d', 'database_age_days'));
-unset($GLOBALS['shares_counts'], $GLOBALS['rand']);
+
+// Where locations come from (#22): Cloudflare's country wins whenever it is there, so it is the source if it was used lately.
+check('counting a lookup the database answered notes nothing about Cloudflare', get_option('honeill_vcd_cloudflare_day', 'none'), 'none');
+check('with no database and no Cloudflare, the source is none', $m['source'], 'none');
+check('with a database in use, the source is maxmind', honeill_vcd_source('', true), 'maxmind');
+$GLOBALS['shares_counts'] = false;
+honeill_vcd_count_lookup(true);
+check('Cloudflare is not noted unless the site shares feature counts', get_option('honeill_vcd_cloudflare_day', 'none'), 'none');
+$GLOBALS['shares_counts'] = true;
+$GLOBALS['rand'] = 7;
+honeill_vcd_count_lookup(true);
+check('nor on a lookup that isn\'t sampled', get_option('honeill_vcd_cloudflare_day', 'none'), 'none');
+$GLOBALS['rand'] = 1;
+honeill_vcd_count_lookup(true);
+check('a sampled lookup that Cloudflare answered notes the day, and nothing else', get_option('honeill_vcd_cloudflare_day'), gmdate('Ymd'));
+check('then the source is cloudflare, database or not', array(honeill_vcd_telemetry_metrics(array())['source'], honeill_vcd_source(gmdate('Ymd'), true)), array('cloudflare', 'cloudflare'));
+check('a site that left Cloudflare over 30 days ago goes back to its database', array(honeill_vcd_source(gmdate('Ymd', time() - 31 * DAY_IN_SECONDS), true), honeill_vcd_source(gmdate('Ymd', time() - 29 * DAY_IN_SECONDS), true)), array('maxmind', 'cloudflare'));
+function visitor_with(array $server): array
+{
+    $code = '$GLOBALS["rand"] = 1; $_SERVER = ' . var_export($server, true) . '; require ' . var_export(__FILE__, true) . ';';
+    $out = shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('define("HONEILL_VISITOR_ONLY", 1); ' . $code));
+    return json_decode((string) $out, true);
+}
+$seen = visitor_with(array('REMOTE_ADDR' => '104.16.1.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' => 'FR'));
+check('a visitor Cloudflare names a country for is located by it, counted, and the day noted', $seen, array('visitor' => array('country' => 'FR', 'continent' => '', 'in_eu' => true), 'lookups' => array(gmdate('Ymd') => 20), 'cloudflare_day' => gmdate('Ymd')));
+$seen = visitor_with(array('REMOTE_ADDR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' => 'FR'));
+check('a CF-IPCountry header that didn\'t come through Cloudflare is ignored and notes nothing', $seen, array('visitor' => array('country' => '', 'continent' => '', 'in_eu' => false), 'lookups' => array(gmdate('Ymd') => 20), 'cloudflare_day' => ''));
+$seen = visitor_with(array('REMOTE_ADDR' => '104.16.1.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' => 'XX'));
+check('nor does Cloudflare saying it doesn\'t know', $seen['cloudflare_day'], '');
+unset($GLOBALS['shares_counts'], $GLOBALS['rand'], $GLOBALS['options']['honeill_vcd_cloudflare_day']);
+
+// Names from before 1.10.0: whether anything still uses them is its own feature count, with its own yes.
+$today = gmdate('Ymd');
+$GLOBALS['shares_counts'] = true;
+$GLOBALS['shares_list'] = 1;
+apply_filters('honeill_visitor_country_detection_country_code', '');
+do_action('shutdown');
+honeill_visitor_country_detection_db_path();
+check('a site that agreed only to the first counts notes nothing about old names', get_option('honeill_vcd_old_names_day', 'none'), 'none');
+check('and sends nothing about them', array_keys(apply_filters('honeill_vcd_telemetry_metrics', array())), array('edition', 'source', 'lookups_7d', 'database_age_days'));
+$GLOBALS['shares_list'] = 2;
+check('once it agrees, the count is sent: no when nothing has used an old name', apply_filters('honeill_vcd_telemetry_metrics', array())['old_names'], false);
+$GLOBALS['did_filter'] = array();
+apply_filters('honeill_vcd_country_code', '');
+honeill_vcd_db_path();
+do_action('shutdown');
+check('using the current names notes nothing', get_option('honeill_vcd_old_names_day', 'none'), 'none');
+apply_filters('honeill_visitor_country_detection_in_eu', false);
+do_action('shutdown');
+check('an old filter the plugin answers notes the day once the page is done, and only the day', get_option('honeill_vcd_old_names_day'), $today);
+$GLOBALS['did_filter'] = array();
+check('then the count says yes', apply_filters('honeill_vcd_telemetry_metrics', array())['old_names'], true);
+unset($GLOBALS['options']['honeill_vcd_old_names_day']);
+honeill_visitor_country_detection_license_key();
+check('so does an old function', get_option('honeill_vcd_old_names_day', 'none'), $today);
+unset($GLOBALS['options']['honeill_vcd_old_names_day']);
+add_filter('honeill_visitor_country_detection_prevent_page_cache', function ($prevent) { return $prevent; });
+honeill_vcd_prevents_page_cache();
+check('and a callback still attached to an old hook', get_option('honeill_vcd_old_names_day', 'none'), $today);
+remove_all_filters('honeill_visitor_country_detection_prevent_page_cache');
+unset($GLOBALS['options']['honeill_vcd_old_names_day']);
+do_action('deprecated_function_run', 'some_other_plugins_function', '', '1.0');
+do_action('deprecated_hook_run', 'some_other_plugins_hook', '', '1.0', '');
+honeill_vcd_prevents_page_cache();
+check('other plugins\' deprecated names, and old hooks nothing is attached to, note nothing', get_option('honeill_vcd_old_names_day', 'none'), 'none');
+$GLOBALS['options']['honeill_vcd_old_names_day'] = gmdate('Ymd', time() - 31 * DAY_IN_SECONDS);
+check('a use more than 30 days ago no longer counts', apply_filters('honeill_vcd_telemetry_metrics', array())['old_names'], false);
+unset($GLOBALS['shares_counts'], $GLOBALS['shares_list'], $GLOBALS['options']['honeill_vcd_old_names_day']);
 
 // --- 1.9.0: downloads are checked against MaxMind's SHA-256 (#15). --------------------------------------
 $tmp = sys_get_temp_dir() . '/honeill-vcd-test/sum.tmp';
@@ -397,10 +473,16 @@ define('HONEILL_VISITOR_COUNTRY_DETECTION_ACCOUNT_ID', '12 34');
 check('wp-config constants: the name used before 1.10.0 still works', honeill_vcd_account_id(), '1234');
 define('HONEILL_VCD_ACCOUNT_ID', '5678');
 check('wp-config constants: the new name wins', honeill_vcd_account_id(), '5678');
+$GLOBALS['shares_counts'] = true;
+$GLOBALS['shares_list'] = 2;
+check('wp-config constants: one under its old name counts as an old name in use', apply_filters('honeill_vcd_telemetry_metrics', array())['old_names'], true);
+unset($GLOBALS['shares_counts'], $GLOBALS['shares_list']);
 
 // The one-time upgrade has its own stand-ins, so it runs in its own process
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
 $failures += $upgrade_failed ? 1 : 0;
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/telemetry.php'), $telemetry_failed);
+$failures += $telemetry_failed ? 1 : 0;
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

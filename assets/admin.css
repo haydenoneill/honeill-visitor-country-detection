@@ -45,6 +45,38 @@
     white-space: pre-wrap;
 }
 
+/* Spacing: the same rules in each Honeill plugin with screens of its own, apart from the prefix. A button has
+   room under what is above it, and a new section has room above its heading. */
+.honeill-vcd-page .form-table + .button,
+.honeill-vcd-page .form-table + input[type="submit"] {
+    margin-top: 16px;
+}
+
+.honeill-vcd-page p + .button,
+.honeill-vcd-page p + input[type="submit"] {
+    margin-top: 4px;
+}
+
+.honeill-vcd-page .description + .button,
+.honeill-vcd-page .description + input[type="submit"] {
+    margin-top: 8px;
+}
+
+.honeill-vcd-page form + h2,
+.honeill-vcd-page p + h2,
+.honeill-vcd-page table + h2,
+.honeill-vcd-page div + h2,
+.honeill-vcd-page .button + h2,
+.honeill-vcd-page input[type="submit"] + h2,
+.honeill-vcd-page form + h3,
+.honeill-vcd-page p + h3,
+.honeill-vcd-page table + h3,
+.honeill-vcd-page div + h3,
+.honeill-vcd-page .button + h3,
+.honeill-vcd-page input[type="submit"] + h3 {
+    margin-top: 32px;
+}
+
 /* Help tab: the same rules in every Honeill plugin apart from the prefix. */
 .honeill-vcd-help {
     max-width: 52rem;

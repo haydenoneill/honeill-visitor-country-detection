@@ -105,7 +105,7 @@ function honeill_vcd_settings_page() {
         $tab = 'settings';
     }
 
-    echo '<div class="wrap">';
+    echo '<div class="wrap honeill-vcd-page">';
     echo '<h1>' . esc_html__('Honeill Visitor Country Detection', 'honeill-visitor-country-detection') . '</h1>';
     echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('Honeill Visitor Country Detection sections', 'honeill-visitor-country-detection') . '">';
     foreach ($tabs as $slug => $label) {

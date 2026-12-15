@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.1
+Stable tag: 1.11.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -145,6 +145,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 
 == Changelog ==
 
+= 1.11.2 =
+* Tidier screens: text beside a button now sits level with it, buttons have room under the text above them, sections have room above their headings, and boxes have the same space inside at the top and the bottom.
+
 = 1.11.1 =
 * The plugin's page on WordPress.org now has screenshots. Nothing in the plugin itself has changed.
 
@@ -269,6 +272,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.2 =
+Tidier spacing on the plugin's screens. Nothing else changes.
 
 = 1.11.1 =
 Adds screenshots to the plugin's page on WordPress.org. Nothing in the plugin itself has changed.

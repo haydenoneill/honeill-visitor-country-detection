@@ -93,7 +93,7 @@ Every code name uses the `honeill_vcd_` prefix (`Honeill_VCD_` / `HONEILL_VCD_` 
 
 Steps 1 and 2 only ever do anything once; 3 to 6 run again after every update, which is how a later version adds an option to that list.
 
-Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by all five plugins; only `honeill_vcd_renamed()` and the plugin's own steps differ.
+Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every Honeill plugin; only `honeill_vcd_renamed()` and the plugin's own steps differ.
 
 `includes/deprecated.php` keeps the old public names working: the three answered filters are answered under both names; filters and actions the plugin fires are bridged with `apply_filters_deprecated()` / `do_action_deprecated()`; the old functions call the new ones through `_deprecated_function()`; and the old `wp-config.php` constants are still read by `honeill_vcd_config()`.
 

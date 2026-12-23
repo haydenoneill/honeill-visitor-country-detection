@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.2
+Stable tag: 1.11.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,6 +37,8 @@ A shop sells to the UK and the EU. Its theme asks this plugin for the visitor's 
 Visitors' IP addresses are personal data. The plugin looks them up on your own server and never stores them or sends them to MaxMind or anyone else. On sites with a persistent object cache, the result is cached for up to 10 minutes under a scrambled key that doesn't reveal the address. The plugin adds suggested text to **Settings → Privacy → Policy Guide**.
 
 This product includes GeoLite2 Data created by MaxMind, available from https://www.maxmind.com. This plugin is an independent project and is not affiliated with, endorsed, or sponsored by MaxMind, Inc. GeoIP and GeoLite2 are trademarks of MaxMind, Inc.
+
+**Disclaimer:** This plugin is free software, provided as is and with no warranty, as its GPL licence says. Locations come from IP address databases and are approximate, so don't rely on them alone for legal or compliance decisions. Try it on a staging site first and keep current backups. To the extent the law allows, the author accepts no liability for any loss or damage from using it.
 
 == How to use it ==
 
@@ -73,7 +75,8 @@ Optional usage statistics:
 * **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, where locations come from (the database, Cloudflare or neither), and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. From 1.11.0 there is one more: whether anything on the site still uses the names this plugin's functions, filters and `wp-config.php` constants had before 1.10.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
-* **Privacy and terms:** https://plugin-telemetry.haydenoneill.co.uk/privacy
+* **Privacy policy:** https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-visitor-country-detection&utm_medium=wordpress-org&utm_campaign=usage-statistics
+* **Terms of use:** https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-visitor-country-detection&utm_medium=wordpress-org&utm_campaign=usage-statistics
 
 == Installation ==
 
@@ -144,6 +147,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 4. Site Health says when something has gone wrong and links to the log.
 
 == Changelog ==
+
+= 1.11.3 =
+* The External services section now links to the terms of use as well as the privacy policy, and a short disclaimer is added to the description. Links to the usage statistics pages say which plugin they came from. No other changes.
 
 = 1.11.2 =
 * Tidier screens: text beside a button now sits level with it, buttons have room under the text above them, sections have room above their headings, and boxes have the same space inside at the top and the bottom.
@@ -272,6 +278,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.3 =
+Readme and link updates only. Nothing else changes.
 
 = 1.11.2 =
 Tidier spacing on the plugin's screens. Nothing else changes.

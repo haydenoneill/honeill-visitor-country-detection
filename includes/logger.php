@@ -3,10 +3,12 @@
  * Activity and error log for Honeill Visitor Country Detection.
  *
  * Shared across the Honeill plugins: each copy differs only in the plugin's prefix (class name,
- * PREFIX and the two filter names in prune(), written out in full so WordPress's Plugin Check can
- * see them) and the text domain. Entries go to the plugin's own database table, never to a file
- * (files under uploads can be publicly readable on misconfigured servers), and are pruned daily.
- * Secrets and credentials are redacted and IP addresses dropped before anything is written.
+ * PREFIX, ids and CSS classes, and the two filter names in prune(), written out in full so
+ * WordPress's Plugin Check can see them), its name and the text domain. Entries go to the plugin's
+ * own database table, never to a file (files under uploads can be publicly readable on misconfigured
+ * servers), and are pruned daily. Secrets and credentials are redacted and IP addresses dropped
+ * before anything is written. The Diagnostics tab, the WP-CLI command and the line in Site Health
+ * are here too, so the log looks and works the same everywhere.
  */
 
 if (!defined('ABSPATH')) {
@@ -23,6 +25,9 @@ final class Honeill_VCD_Logger
     const WARNING = 2;
     const INFO = 3;
     const DEBUG = 4;
+
+    /** Not translated: for WP-CLI and the text for support. */
+    const NAMES = array(self::ERROR => 'error', self::WARNING => 'warning', self::INFO => 'info', self::DEBUG => 'debug');
 
     /** @var callable|null Returns secrets (licence keys and the like) to strip from messages. */
     private static $secrets = null;
@@ -170,9 +175,10 @@ final class Honeill_VCD_Logger
 
     private static function scrub(string $text): string
     {
-        $secrets = self::$secrets ? array_filter((array) call_user_func(self::$secrets), 'strlen') : array();
-        foreach ($secrets as $secret) {
-            $text = str_replace(array($secret, rawurlencode($secret)), '[redacted]', $text);
+        foreach (self::$secrets ? (array) call_user_func(self::$secrets) : array() as $secret) {
+            if ((string) $secret !== '') {
+                $text = str_replace(array($secret, rawurlencode($secret)), '[redacted]', $text);
+            }
         }
         return $text;
     }
@@ -193,6 +199,9 @@ final class Honeill_VCD_Logger
 
     public static function count_since(int $max_level, int $since): int
     {
+        if (get_option(self::PREFIX . '_log_db') !== self::DB_VERSION) {
+            return 0; // no table yet: nothing has been logged on this site
+        }
         global $wpdb;
         $table = esc_sql(self::table());
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the plugin's own table
@@ -229,11 +238,174 @@ final class Honeill_VCD_Logger
     /** Plain-text export for support requests (already redacted). */
     public static function export(int $limit = 200): string
     {
-        $names = array(self::ERROR => 'ERROR', self::WARNING => 'WARNING', self::INFO => 'INFO', self::DEBUG => 'DEBUG');
         $lines = array();
         foreach (self::entries(self::DEBUG, $limit) as $row) {
-            $lines[] = $row->logged_at . ' UTC  ' . ($names[(int) $row->level] ?? '?') . '  ' . $row->code . '  ' . $row->message . ($row->context !== '[]' ? '  ' . $row->context : '');
+            $lines[] = $row->logged_at . ' UTC  ' . strtoupper(self::NAMES[(int) $row->level] ?? '?') . '  ' . $row->code . '  ' . $row->message . ($row->context !== '[]' ? '  ' . $row->context : '');
         }
         return implode("\n", $lines);
+    }
+
+    /**
+     * The Diagnostics tab: what to record, the entries, the text to send for support, and clearing it all. Both
+     * forms go to the plugin's own admin-post action, which checks who is asking and then calls save().
+     *
+     * @param array{action:string,about:string,help:string,never?:string,system?:string,manage?:bool,below?:bool} $tab
+     *     action: the admin-post action. about: what is noted here. help: the address of Troubleshooting.
+     *     never: what is never noted. system: added to the versions in the text for support. manage: whether this
+     *     person may change the level and clear the entries. below: an add-on's log under its parent's own.
+     */
+    public static function screen(array $tab): void
+    {
+        $manage = $tab['manage'] ?? true;
+        $below = $tab['below'] ?? false;
+        $level = self::level();
+        $setting = get_option(self::PREFIX . '_log_level', array());
+        $format = get_option('date_format') . ' ' . get_option('time_format');
+
+        echo '<p>' . esc_html($tab['about']) . ' <a href="' . esc_url($tab['help']) . '">' . esc_html__('Something not working? See Troubleshooting.', 'honeill-visitor-country-detection') . '</a></p>';
+        if ($manage) {
+            self::open_form($tab['action']);
+            echo '<table class="form-table" role="presentation"><tr><th scope="row"><label for="honeill-vcd-log-level">' . esc_html__('What to record', 'honeill-visitor-country-detection') . '</label></th><td>';
+            self::choice('honeill-vcd-log-level', self::levels(), $level, 'honeill-vcd-log-level-help');
+            if ($level === self::DEBUG && !empty($setting['until'])) {
+                /* translators: %s: date and time. */
+                echo '<p class="description" id="honeill-vcd-log-level-help">' . esc_html(sprintf(__('Debug logging switches itself off at %s.', 'honeill-visitor-country-detection'), wp_date($format, (int) $setting['until']))) . '</p>';
+            } else {
+                echo '<p class="description" id="honeill-vcd-log-level-help">' . esc_html(trim(__('Entries are kept for 30 days (at most 1,000).', 'honeill-visitor-country-detection') . ' ' . ($tab['never'] ?? ''))) . '</p>';
+            }
+            echo '</td></tr></table>';
+            submit_button(__('Save', 'honeill-visitor-country-detection'), 'primary', 'submit', false, array('id' => 'honeill-vcd-log-save'));
+            echo '</form>';
+        }
+
+        self::heading(__('Recent entries', 'honeill-visitor-country-detection'), $below);
+        $log = self::export();
+        if ($log === '') {
+            echo '<p>' . esc_html__('Nothing recorded yet. If something goes wrong, it will appear here.', 'honeill-visitor-country-detection') . '</p>';
+        } else {
+            self::table_of_entries($format);
+        }
+
+        self::heading(__('Copy for support', 'honeill-visitor-country-detection'), $below);
+        echo '<p><label for="honeill-vcd-log-export">' . esc_html__('The versions and the diagnostics as plain text, with secrets already removed.', 'honeill-visitor-country-detection') . '</label></p>';
+        echo '<textarea id="honeill-vcd-log-export" class="large-text code" rows="8" readonly>' . esc_textarea('Honeill Visitor Country Detection ' . HONEILL_VCD_VERSION . ', WordPress ' . get_bloginfo('version') . ', PHP ' . PHP_VERSION . ($tab['system'] ?? '') . "\n" . ($log === '' ? 'Nothing recorded.' : $log)) . '</textarea>';
+        echo '<div class="honeill-vcd-log-actions"><button type="button" class="button" id="honeill-vcd-log-copy" data-copied="' . esc_attr__('Copied.', 'honeill-visitor-country-detection') . '">' . esc_html__('Copy to clipboard', 'honeill-visitor-country-detection') . '</button><span role="status"></span>';
+        wp_register_script('honeill-vcd-log', false, array(), HONEILL_VCD_VERSION, true);
+        wp_enqueue_script('honeill-vcd-log');
+        wp_add_inline_script('honeill-vcd-log', "(function(b,f){b.addEventListener('click',function(){var done=function(){b.nextElementSibling.textContent=b.getAttribute('data-copied');};if(navigator.clipboard){navigator.clipboard.writeText(f.value).then(done);}else{f.select();document.execCommand('copy');b.focus();done();}});})(document.getElementById('honeill-vcd-log-copy'),document.getElementById('honeill-vcd-log-export'));");
+        if ($manage && $log !== '') {
+            self::open_form($tab['action'], __('Delete every diagnostic entry? Nothing else is deleted.', 'honeill-visitor-country-detection'));
+            echo '<input type="hidden" name="clear" value="1">';
+            submit_button(__('Clear diagnostics', 'honeill-visitor-country-detection'), 'delete', 'submit', false, array('id' => 'honeill-vcd-log-clear'));
+            echo '</form>';
+        }
+        echo '</div>';
+    }
+
+    /** The newest 200 entries, and the form that narrows them to a level. */
+    private static function table_of_entries(string $format): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- choosing which entries to look at
+        $show = isset($_GET['level']) ? max(self::ERROR, min(self::DEBUG, absint($_GET['level']))) : self::DEBUG;
+        echo '<form method="get" class="honeill-vcd-log-actions">';
+        foreach (array('page', 'tab') as $part) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the address of the tab this is on
+            echo '<input type="hidden" name="' . esc_attr($part) . '" value="' . esc_attr(isset($_GET[$part]) ? sanitize_key(wp_unslash($_GET[$part])) : '') . '">';
+        }
+        echo '<label for="honeill-vcd-log-show">' . esc_html__('Show', 'honeill-visitor-country-detection') . '</label> ';
+        self::choice('honeill-vcd-log-show', array_diff_key(self::levels(), array(self::OFF => 1, self::DEBUG => 1)) + array(self::DEBUG => __('Everything', 'honeill-visitor-country-detection')), $show);
+        submit_button(__('Filter', 'honeill-visitor-country-detection'), 'secondary', '', false);
+        echo '</form>';
+
+        $names = array(self::ERROR => __('Error', 'honeill-visitor-country-detection'), self::WARNING => __('Warning', 'honeill-visitor-country-detection'), self::INFO => __('Info', 'honeill-visitor-country-detection'), self::DEBUG => __('Debug', 'honeill-visitor-country-detection'));
+        echo '<div class="honeill-vcd-scroll" role="region" tabindex="0" aria-label="' . esc_attr__('Honeill Visitor Country Detection diagnostics', 'honeill-visitor-country-detection') . '"><table class="widefat striped"><caption class="screen-reader-text">' . esc_html__('Diagnostic entries, newest first', 'honeill-visitor-country-detection') . '</caption>';
+        echo '<thead><tr><th scope="col">' . esc_html__('Time', 'honeill-visitor-country-detection') . '</th><th scope="col">' . esc_html__('Level', 'honeill-visitor-country-detection') . '</th><th scope="col">' . esc_html__('Message', 'honeill-visitor-country-detection') . '</th></tr></thead><tbody>';
+        $entries = self::entries($show, 200);
+        if (!$entries) {
+            echo '<tr><td colspan="3">' . esc_html__('No entries at this level.', 'honeill-visitor-country-detection') . '</td></tr>';
+        }
+        foreach ($entries as $row) {
+            echo '<tr><td>' . esc_html(wp_date($format, (int) strtotime($row->logged_at . ' UTC'))) . '</td><td>' . esc_html($names[(int) $row->level] ?? '') . '</td><td>' . esc_html($row->message) . ' <code>' . esc_html($row->code) . '</code>';
+            if ($row->context !== '[]' && $row->context !== '') {
+                echo '<details><summary>' . esc_html__('Details', 'honeill-visitor-country-detection') . '</summary><pre class="honeill-vcd-log-context">' . esc_html((string) wp_json_encode(json_decode($row->context, true), JSON_PRETTY_PRINT)) . '</pre></details>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table></div>';
+    }
+
+    /** What the tab's two forms ask for. Only to be called once the capability and the nonce are checked. Returns what to say about it. */
+    public static function save(): string
+    {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- the caller has checked it
+        if (isset($_POST['clear'])) {
+            self::clear();
+            return __('Diagnostics cleared.', 'honeill-visitor-country-detection');
+        }
+        self::set_level(isset($_POST['level']) ? absint($_POST['level']) : self::WARNING);
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+        return __('Logging level saved.', 'honeill-visitor-country-detection');
+    }
+
+    /**
+     * The WP-CLI command: lists the newest entries, or empties the log.
+     *
+     * @param array<int,string>    $args  "clear", or nothing.
+     * @param array<string,string> $assoc limit and format.
+     */
+    public static function cli(array $args, array $assoc): void
+    {
+        if (($args[0] ?? '') === 'clear') {
+            self::clear();
+            WP_CLI::success('Diagnostics cleared.');
+            return;
+        }
+        $rows = array();
+        foreach (self::entries(self::DEBUG, max(1, (int) ($assoc['limit'] ?? 50))) as $row) {
+            $rows[] = array('time' => $row->logged_at, 'level' => self::NAMES[(int) $row->level] ?? '', 'code' => $row->code, 'message' => $row->message, 'context' => $row->context);
+        }
+        WP_CLI\Utils\format_items($assoc['format'] ?? 'table', $rows, array('time', 'level', 'code', 'message', 'context'));
+    }
+
+    /**
+     * Site Health: when a plugin's own check has nothing to report, errors from the last 24 hours are worth a look.
+     *
+     * @param array<string,mixed> $result
+     * @return array<string,mixed>
+     */
+    public static function health(array $result, string $diagnostics_url): array
+    {
+        $errors = $result['status'] === 'good' ? self::count_since(self::ERROR, time() - DAY_IN_SECONDS) : 0;
+        if ($errors > 0) {
+            $result['status'] = 'recommended';
+            /* translators: %d: number of problems. */
+            $result['label'] = sprintf(_n('Honeill Visitor Country Detection had %d problem in the last 24 hours', 'Honeill Visitor Country Detection had %d problems in the last 24 hours', $errors, 'honeill-visitor-country-detection'), $errors);
+            $result['description'] = '<p>' . esc_html__('The Diagnostics tab says what happened and what to do.', 'honeill-visitor-country-detection') . '</p>';
+            $result['actions'] = '<p><a href="' . esc_url($diagnostics_url) . '">' . esc_html__('Open Diagnostics', 'honeill-visitor-country-detection') . '</a></p>';
+        }
+        return $result;
+    }
+
+    private static function heading(string $text, bool $below): void
+    {
+        echo $below ? '<h3>' . esc_html($text) . '</h3>' : '<h2>' . esc_html($text) . '</h2>';
+    }
+
+    /** One of the tab's forms, asking $question first if there is one. The nonce has no id: a page holds both forms, and an id must be unique. */
+    private static function open_form(string $action, string $question = ''): void
+    {
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"' . ($question === '' ? '' : ' data-confirm="' . esc_attr($question) . '"') . '>';
+        echo '<input type="hidden" name="_wpnonce" value="' . esc_attr(wp_create_nonce($action)) . '"><input type="hidden" name="action" value="' . esc_attr($action) . '">';
+        echo '<input type="hidden" name="network" value="' . (is_network_admin() ? '1' : '0') . '">'; // which admin to go back to
+    }
+
+    /** @param array<int,string> $levels */
+    private static function choice(string $id, array $levels, int $chosen, string $help = ''): void
+    {
+        echo '<select id="' . esc_attr($id) . '" name="level"' . ($help === '' ? '' : ' aria-describedby="' . esc_attr($help) . '"') . '>';
+        foreach ($levels as $value => $label) {
+            echo '<option value="' . esc_attr((string) $value) . '"' . selected($chosen, $value, false) . '>' . esc_html($label) . '</option>';
+        }
+        echo '</select>';
     }
 }

@@ -41,10 +41,6 @@
     margin: 0;
 }
 
-.honeill-vcd-log-context {
-    white-space: pre-wrap;
-}
-
 /* Spacing: the same rules in each Honeill plugin with screens of its own, apart from the prefix. A button has
    room under what is above it, and a new section has room above its heading. */
 .honeill-vcd-page .form-table + .button,
@@ -75,6 +71,29 @@
 .honeill-vcd-page .button + h3,
 .honeill-vcd-page input[type="submit"] + h3 {
     margin-top: 32px;
+}
+
+/* Diagnostics tab, and any wide table: the same rules in every Honeill plugin apart from the prefix. */
+.honeill-vcd-scroll {
+    overflow-x: auto;
+}
+
+.honeill-vcd-scroll:focus {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+}
+
+.honeill-vcd-log-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 16px;
+}
+
+.honeill-vcd-log-context {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 /* Help tab: the same rules in every Honeill plugin apart from the prefix. */

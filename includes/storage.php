@@ -8,9 +8,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** Values the log must never contain. */
+/**
+ * Values the log must never contain: the licence key, and where the database is kept (its random names are what
+ * keep it out of reach). The file comes before its folder, so that both names go.
+ */
 function honeill_vcd_secrets() {
-    return array(honeill_vcd_license_key());
+    return array(honeill_vcd_license_key(), honeill_vcd_db_path(), honeill_vcd_dir());
 }
 
 /**

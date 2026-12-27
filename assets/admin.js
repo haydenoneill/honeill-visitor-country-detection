@@ -1,17 +1,18 @@
+/* Forms with data-confirm ask first: the same in every Honeill plugin that has no dialog of its own. */
+document.addEventListener( 'submit', function ( e ) {
+	var question = e.target.getAttribute && e.target.getAttribute( 'data-confirm' );
+	if ( question && ! window.confirm( question ) ) {
+		e.preventDefault();
+	}
+} );
+
 /* Honeill Visitor Country Detection: the settings screen. Add-on tabs on the same screen can use these too. */
 ( function () {
-	// Forms with data-confirm ask first; forms with data-busy say what is happening and can only be sent once.
+	// Forms with data-busy say what is happening and can only be sent once.
 	document.addEventListener( 'submit', function ( e ) {
 		var form = e.target;
-		if ( ! form || ! form.getAttribute ) {
-			return;
-		}
-		if ( form.getAttribute( 'data-confirm' ) && ! window.confirm( form.getAttribute( 'data-confirm' ) ) ) {
-			e.preventDefault();
-			return;
-		}
-		var message = form.getAttribute( 'data-busy' );
-		if ( ! message ) {
+		var message = form.getAttribute && form.getAttribute( 'data-busy' );
+		if ( ! message || e.defaultPrevented ) {
 			return;
 		}
 		if ( form.getAttribute( 'data-sent' ) ) {
@@ -49,7 +50,8 @@
 		}
 	} );
 
-	// Buttons with data-copy copy the field with that id, and say so in the status next to them.
+	// Buttons with data-copy copy the field with that id, and say so in the status next to them. Only Honeill Visitor
+	// City Detection before 0.2.2 has one: the log brings its own script since then.
 	document.addEventListener( 'click', function ( e ) {
 		var button = e.target.closest && e.target.closest( '[data-copy]' );
 		if ( ! button ) {

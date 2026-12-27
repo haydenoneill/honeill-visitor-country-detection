@@ -204,6 +204,13 @@ function honeill_vcd_visitor() {
         return $visitor;
     }
 
+    // Asked while plugins are still loading: WordPress loads wp_hash(), which the cache key needs, once they all have.
+    // Unknown for now, and nothing is remembered (the proxies to trust may not be known yet either), so the next call starts afresh.
+    if (!function_exists('wp_hash')) {
+        _doing_it_wrong(__FUNCTION__, 'The visitor\'s country isn\'t known until every plugin has loaded. Ask on the plugins_loaded hook or later.', '1.11.4'); // not translated: translations load later still
+        return array('country' => '', 'continent' => '', 'in_eu' => false);
+    }
+
     $visitor = array('country' => '', 'continent' => '', 'in_eu' => false);
     $ip = honeill_vcd_client_ip();
     $looked_up = false;
@@ -229,7 +236,7 @@ function honeill_vcd_visitor() {
             if (honeill_vcd_reader()) { // never cache "unknown" just because no database is installed yet
                 wp_cache_set($cache_key, $visitor, 'honeill_vcd', 10 * MINUTE_IN_SECONDS);
             }
-            Honeill_VCD_Logger::debug('lookup', 'Visitor looked up in the database.', $visitor); // never the address
+            Honeill_VCD_Logger::debug('lookup', 'Visitor looked up in the database.', array('found' => $visitor['country'] !== '')); // never the address, or where it is
         }
     }
 

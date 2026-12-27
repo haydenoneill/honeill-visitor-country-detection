@@ -1,6 +1,6 @@
 # Honeill Visitor Country Detection: architecture
 
-- **Last updated:** 2026-12-15 (version 1.11.0)
+- **Last updated:** 2026-12-25 (version 1.11.4)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -26,6 +26,8 @@
            checksum, size and edition checks, unpacked a chunk at a time, swapped in only when valid
 ```
 
+`honeill_vcd_visitor()` works the answer out once per request, from `plugins_loaded` on. Asked earlier, while plugins are still loading, it answers "unknown" with a `_doing_it_wrong()` notice and remembers nothing: WordPress has not loaded `wp_hash()`, which makes the cache key, and code that names trusted proxies may not have run yet. The next call then starts afresh.
+
 ## Files
 
 ```
@@ -42,11 +44,15 @@ includes/settings.php     the Settings tab and its admin-post handlers
 includes/help.php         the Help tab (shared renderer, this plugin's sections, the page-cache switch)
 includes/deprecated.php   names from before 1.10.0
 includes/cli.php          wp honeill-country (loaded under WP-CLI only)
-includes/logger.php, telemetry.php   shared files (prefixed)
+includes/logger.php, telemetry.php, uninstall.php   shared files (prefixed); the last is for uninstall.php only
 assets/admin.css, admin.js           the settings screen
 uninstall.php             removes everything, under current and earlier names
 vendor/                   maxmind-db/reader (Apache-2.0) and Composer's autoloader, committed
-tests/run.php, upgrade.php, telemetry.php   logic, Public API, upgrade and consent checks
+tests/run.php, upgrade.php, telemetry.php, logger.php, uninstall.php   logic, Public API, upgrade, consent, Diagnostics and uninstall checks
+tests/check.sh            every check in one command (the ones CI runs)
+tests/guards.sh, package.sh, ships.txt   what the repository may hold, and exactly what ships
+tests/tools/              PHP_CodeSniffer and PHPStan, pinned with Composer
+tests/e2e/                browser tests on a throwaway WordPress (Playwright)
 ```
 
 The main file requires the area files in this order, which is also the order their callbacks run in on shared hooks (`admin_init`, the daily licence check): storage, logger, telemetry, lookup, download, rest, schedule, health, admin, settings, help, deprecated.
@@ -55,8 +61,8 @@ The main file requires the area files in this order, which is also the order the
 
 | Where | Name | Notes |
 |---|---|---|
-| Option (or network option when network-activated) | `honeill_vcd_license_key`, `_account_id` | Never autoloaded, never shown again, scrubbed from logs. `wp-config.php` constants win |
-| Same | `honeill_vcd_folder`, `_file` | Random names of the uploads folder and the database file, so it has no guessable URL |
+| Option (or network option when network-activated) | `honeill_vcd_license_key`, `_account_id` | Never autoloaded, only its last four characters shown again, scrubbed from logs. `wp-config.php` constants win |
+| Same | `honeill_vcd_folder`, `_file` | Random names of the uploads folder and the database file, so it has no guessable URL. Scrubbed from logs |
 | Same | `honeill_vcd_build_epoch`, `_last_updated`, `_last_error`, `_edition` | The database's age (MaxMind's build date), last update, last failure, edition asked for |
 | Option | `honeill_vcd_no_page_cache`, `_network`, `_lookups`, `_cloudflare_day`, `_old_names_day`, `_version` | The page-cache switch; "this site has joined the network's shared copy"; sampled daily lookup counts (8 days) and the last day Cloudflare supplied a country (both only when feature counts are shared); the last day anything used a name from before 1.10.0 (only when that count is shared); the version the one-time upgrade last ran for |
 | Option | `honeill_vcd_log_level`, `_log_db`, `_telemetry`, `_telemetry_counts`, `_telemetry_counts_list`, `_telemetry_counts_asked`, `_telemetry_forget`, `_install_id` | The shared logger and telemetry (`_counts_list` is which list of feature counts the site agreed to, `_counts_asked` the newest list it has answered about) |
@@ -114,12 +120,19 @@ Nothing is written for a count the site hasn't agreed to. `includes/deprecated.p
 
 **Settings → Honeill Visitor Country Detection → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Error messages and empty states link to the matching section with `honeill_vcd_help_url()`. The one developer switch (keep pages that read the country in PHP out of page caches) lives under For developers. Add-ons extend the sections with the `honeill_vcd_help_sections` filter.
 
-The shared telemetry file keeps its few layout styles and its one-line dismiss script inline, so it stays self-contained and identical across plugins. Everything else is in `assets/`.
+The shared telemetry and logger files keep their few layout styles and one-line scripts inline, so they stay self-contained and identical across plugins. Everything else is in `assets/`.
 
 ## Testing
 
-- `tests/run.php`: CIDR matching, the proxy walk (each case in a fresh process), the feature counts (sampling, where locations come from, old names), archive extraction, checksum handling, download failures, licence rules, network sharing, the Public API under both sets of names, settings tabs, key validation.
+- `tests/check.sh`: everything below in one command, stopping at the first failure; `--quick` leaves the browser tests out, and a check's name runs it alone. CI runs the same checks, one a job.
+- `tests/run.php`: CIDR matching, the proxy walk (each case in a fresh process), the feature counts (sampling, where locations come from, old names), archive extraction, checksum handling, download failures, licence rules, network sharing, the Public API under both sets of names, what a live theme reads for a given visitor, a question asked while plugins are still loading, what the log leaves out, settings tabs, key validation.
 - `tests/upgrade.php`: the one-time upgrade, with its own WordPress stand-ins.
-- `tests/telemetry.php`: the shared consent steps for usage statistics, with their own WordPress stand-ins: what is shared after each answer, and that a count added later waits for its own yes.
-- CI: PHP 7.4 and 8.4 syntax, the tests, PHPCompatibility 7.4+, WordPress Plugin Check on the packaged build.
+- `tests/telemetry.php`: the shared consent steps for usage statistics, with their own WordPress stand-ins: what is shared after each answer, and that a count added later waits for its own yes, and what the page says after an answer.
+- `tests/logger.php`: the shared Diagnostics tab: what it shows, saving the level, clearing, `diagnostics` in WP-CLI and the part of Site Health, with their own WordPress stand-ins.
+- `tests/uninstall.php`: the shared part of deleting the plugin: everything the log and the usage statistics store goes, on every site of a network, and the erase request is sent when it should be.
+- Coding standards and static analysis, with the tools pinned in `tests/tools` (`composer.lock`): PHPCompatibilityWP from the plugin's `Requires PHP` up, WordPress's checks as `.phpcs.xml.dist` selects them, and PHPStan as `phpstan.neon.dist` sets it (level 5, read as the oldest PHP in `tests/e2e/plugin.json`, with the WordPress and WP-CLI stubs; `phpstan-baseline.neon` holds the findings known and not fixed yet).
+- `tests/guards.sh`: no file is named like a confidential document, an environment file, a database export or a private key, none names a staging host, and the package is exactly the files in `tests/ships.txt`. `tests/package.sh` builds the package from this folder the way `git archive` does, through the `export-ignore` rules in `.gitattributes`.
+- `tests/e2e`: Playwright in Chromium against a throwaway WordPress. `boot.sh` builds the site with the plugin installed from its package, and a must-use plugin (`test-site.php`) answers every request to another host itself and sends no email, so no MaxMind database is ever fetched: countries come from Cloudflare's header, on requests that came through Cloudflare. `plugin.json` lists the plugin's screens, admin-post actions and REST route with who may use them. The specs check that the plugin activates with nothing in the debug log; the journeys of this plugin (`specs/02-journeys.spec.js`: entering and removing the MaxMind details, a visitor's country in a page and through REST, the diagnostics log, the page-cache switch); that every screen opens with no error and no axe violation of WCAG 2.0, 2.1 or 2.2 at levels A and AA, each with one `h1`, and every control reachable with Tab and showing its focus; that visitors, subscribers and editors are turned away from every screen and action, and an administrator without a valid nonce from every action; that the code registers no action or route `plugin.json` doesn't list; and that uninstalling removes everything the plugin stored (options, transients, meta, posts, tables, scheduled events, files in uploads), with no PHP error in the whole run, and nothing asked of another site but MaxMind's download address and WordPress's own checks with WordPress.org.
+- CI (`.github/workflows/ci.yml`), on every pull request and push to `main`, once a week, and before a release: PHP syntax and the tests on PHP 7.4 and 8.4, coding standards, static analysis, the guards, WordPress Plugin Check on the packaged build, and the browser tests on the latest WordPress. The weekly run also tries WordPress nightly.
+- Before raising `Tested up to`, or after changing a screen, a form or `uninstall.php`: `tests/check.sh`. A new screen, admin-post or AJAX action or REST route is added to `tests/e2e/plugin.json` in the same change, and a new shipped file to `tests/ships.txt`.
 - The staging site before each minor release: update over the previous version with a real licence key, check the database and key survive, every handler rejects a missing nonce, and Site Health is clean. After release, check that a production site that reads the plugin still gets its country.

@@ -81,15 +81,15 @@ final class Honeill_VCD_CLI
     }
 
     /**
-     * Show recent log entries, or empty the log.
+     * Show the plugin's diagnostics, or empty them.
      *
      * ## OPTIONS
      *
      * [<action>]
-     * : "clear" empties the log.
+     * : "clear" empties the diagnostics.
      *
      * [--limit=<limit>]
-     * : How many entries to show. Default 50.
+     * : How many entries. Default 50.
      *
      * [--format=<format>]
      * : table, json or csv. Default table.
@@ -99,22 +99,13 @@ final class Honeill_VCD_CLI
      *     wp honeill-country log
      *     wp honeill-country log clear
      *
+     * @alias diagnostics
      * @param array<int,string>    $args
      * @param array<string,string> $assoc
      */
     public function log($args, $assoc): void
     {
-        if (($args[0] ?? '') === 'clear') {
-            Honeill_VCD_Logger::clear();
-            WP_CLI::success('Log cleared.');
-            return;
-        }
-        $names = array(1 => 'error', 2 => 'warning', 3 => 'info', 4 => 'debug');
-        $rows = array();
-        foreach (Honeill_VCD_Logger::entries(Honeill_VCD_Logger::DEBUG, max(1, (int) ($assoc['limit'] ?? 50))) as $row) {
-            $rows[] = array('time' => $row->logged_at, 'level' => $names[(int) $row->level] ?? '', 'code' => $row->code, 'message' => $row->message, 'context' => $row->context);
-        }
-        WP_CLI\Utils\format_items($assoc['format'] ?? 'table', $rows, array('time', 'level', 'code', 'message', 'context'));
+        Honeill_VCD_Logger::cli($args, $assoc);
     }
 }
 

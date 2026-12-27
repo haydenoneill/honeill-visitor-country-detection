@@ -33,6 +33,8 @@ if ( $country === 'GB' ) {
 
 It returns a two-letter code, or `''` when the country can't be determined (local IP, no database yet, and so on). Your code decides the fallback. Results are cached per IP in the object cache.
 
+Ask on the `plugins_loaded` hook or later, as a theme always does. Any earlier, while plugins are still loading, every visitor is unknown (`''`, or `false` for `honeill_vcd_in_eu`). Nothing is remembered from an early call, and WordPress logs a notice for it when `WP_DEBUG` is on.
+
 REST:
 
 ```
@@ -86,7 +88,7 @@ Use the country for content, never for access control: a VPN changes it.
 
 ## Public API
 
-Themes, other plugins and the [Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) add-on rely on these. They are never removed in a minor release (the names used before 1.10.0 still work: see below), and `tests/run.php` fails if one changes ([plugin standard](https://github.com/haydenoneill/personal-workspace/blob/main/docs/wordpress-plugin-standard.md) §1).
+Themes, other plugins and the [Visitor City Detection](https://github.com/haydenoneill/honeill-visitor-city-detection) add-on rely on these. They are never removed in a minor release (the names used before 1.10.0 still work: see below), and `tests/run.php` fails if one changes (plugin standard §1).
 
 | Kind | Name | Returns / does |
 |---|---|---|
@@ -143,14 +145,14 @@ Saved options, the log table, scheduled events and user meta are moved to the ne
 Every Honeill plugin follows the same standard (workspace `docs/wordpress-plugin-standard.md` §8):
 
 - **One prefix:** `honeill_vcd_` for functions, options, transients, cron hooks, hooks, nonce and admin-post actions and the log table; `Honeill_VCD_…` / `HONEILL_VCD_…` for classes and constants (the `wp-config.php` ones included); `honeill-vcd-` for CSS classes, HTML ids and script and style handles; `honeillVcd` for the script's localised object. Names that are URLs or stored content keep the slug or their existing form: the folder and main file, the text domain, the admin page slug and screen ID, the REST namespace, `wp honeill-country` and the database's folder in uploads.
-- **Layout:** a short main file, then prefixed functions with one file per area in `includes/`; admin CSS and JS in `assets/`; MaxMind's reader in `vendor/`. `includes/logger.php`, `includes/telemetry.php` and `includes/upgrade.php` are shared across the Honeill plugins and differ only in the prefix (and, for the upgrade, its list of names). `includes/help.php` shares its renderer; its sections are this plugin's own, and add-ons add theirs through `honeill_vcd_help_sections`.
+- **Layout:** a short main file, then prefixed functions with one file per area in `includes/`; admin CSS and JS in `assets/`; MaxMind's reader in `vendor/`. `includes/logger.php`, `includes/telemetry.php`, `includes/uninstall.php` and `includes/upgrade.php` are shared across the Honeill plugins and differ only in the prefix (and, for the upgrade, its list of names). `includes/help.php` shares its renderer; its sections are this plugin's own, and add-ons add theirs through `honeill_vcd_help_sections`.
 - **Stored names** from before the short prefix (`honeill_visitor_country_detection_…`) are moved once per site by `includes/upgrade.php`, and `uninstall.php` removes both.
 
 The file-by-file map is in [`docs/architecture.md`](docs/architecture.md).
 
 ## Diagnostics
 
-Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_vcd_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_vcd_log_days` and `_log_max_rows` filters), and never contain the licence key, visitors' IP addresses or their locations (lookups are logged as "[IP address]"). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
+Settings → Honeill Visitor Country Detection → **Diagnostics**, from `includes/logger.php` (the shared Honeill logger). Levels: off, errors, errors and warnings (default), plus activity, or everything (debug, which switches itself back after 24 hours). Entries live in the `{prefix}honeill_vcd_log` table, are pruned daily to 30 days and 1,000 rows (`honeill_vcd_log_days` and `_log_max_rows` filters), and never contain the licence key, the names of the database's folder and file, visitors' IP addresses or their locations (a lookup is noted only as found or not found). Errors are also sent to `debug.log` when `WP_DEBUG_LOG` is on.
 
 ## Privacy
 
@@ -158,11 +160,20 @@ Visitors' IP addresses are personal data. They are looked up on the site's own s
 
 ## Usage statistics (opt-in)
 
-Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author basic site information: the plugin version, a random ID for the site, the site address, WordPress/PHP/database versions, language, whether it's a multisite, user/post/page/media counts, the web server's name (without its version), the theme name and the PHP memory limit. The site address can identify a person or business, so it's treated as personal data. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. When a version adds to those counts, a site that already agreed is asked again, with the addition named, and sends it only after a yes. Opting out or deleting the plugin asks for the site's data to be erased, retrying for up to a day; anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt`, the [privacy policy](https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-visitor-country-detection&utm_medium=github&utm_campaign=usage-statistics) and [terms](https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-visitor-country-detection&utm_medium=github&utm_campaign=usage-statistics). The code is in `includes/telemetry.php`.
+Off by default, and nothing is sent until an administrator says yes. Then, once a week, the plugin sends its author a short technical report: the plugin version, a random ID for the site, WordPress/PHP/database versions, language, whether it's a multisite or a test site, post and media counts, the web server's name (without its version) and the PHP memory limit. Neither the report nor the request's headers say which site it is. Counts of what the plugin itself has done are a separate question with their own yes, and never include content. When a version adds to those counts, a site that already agreed is asked again, with the addition named, and sends it only after a yes. Opting out asks for what was sent to be erased, retrying for up to a day; deleting the plugin asks once. Anything left is deleted after 12 months without a report. Full details: the External services section of `readme.txt`, the [privacy policy](https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-visitor-country-detection&utm_medium=github&utm_campaign=usage-statistics) and [terms](https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-visitor-country-detection&utm_medium=github&utm_campaign=usage-statistics). The code is in `includes/telemetry.php`.
 
 ## Development
 
-Logic and Public API contract checks that don't need WordPress run with `php tests/run.php` (CI runs them too). Git is the source of truth. Releasing: bump `Version:` in the plugin header, `Stable tag:` and the changelog in `readme.txt`, push to `main`, then run `wp-release`. It pushes a signed tag, and the release workflow verifies it, runs Plugin Check and deploys to [WordPress.org](https://plugins.svn.wordpress.org/honeill-visitor-country-detection/). `vendor/` is committed on purpose, because the plugin ships the pure-PHP [maxmind-db/reader](https://github.com/maxmind/MaxMind-DB-Reader-php) library (Apache-2.0). To update it, run `composer update maxmind-db/reader` and commit `vendor/`.
+`tests/check.sh` runs every check CI runs except WordPress's Plugin Check, in one command, and stops at the first that fails:
+
+- PHP syntax, and the logic and Public API contract checks that don't need WordPress (`php tests/run.php`).
+- PHPCompatibility from PHP 7.4 up, WordPress's security, database, translation and API checks (`.phpcs.xml.dist`) and PHPStan (`phpstan.neon.dist`), with the tools pinned in `tests/tools`.
+- Guards on what this repository holds and what the plugin ships: the package has to be exactly the files in `tests/ships.txt`, and the version the same everywhere (`tests/guards.sh`).
+- Browser tests of the plugin as it ships, on a real WordPress (`tests/e2e`): activation, the main journeys, accessibility and keyboard use of every screen, also in a window 320 pixels wide, who may do what, and a clean uninstall. They need no MaxMind account and download no database: countries come from Cloudflare's header.
+
+`tests/check.sh --quick` leaves the browser tests out, and `tests/check.sh --help` lists the checks. It needs Git, PHP 7.4 or newer and Composer; the browser tests also need Node 22.12 or newer with pnpm, and a MySQL or MariaDB server that is running. They look for it at `127.0.0.1:3306` and sign in as `root` with no password unless `WP_DB_HOST`, `WP_DB_USER` and `WP_DB_PASSWORD` say otherwise, build a throwaway WordPress in `~/.cache/honeill-e2e`, and use a database of their own. The first run installs the pinned tools into `tests/tools/vendor` and `tests/e2e/node_modules`. None of this ships.
+
+Git is the source of truth. Releasing: bump `Version:` in the plugin header, `Stable tag:` and the changelog in `readme.txt`, push to `main`, then run `wp-release`. It pushes a signed tag, and the release workflow verifies it, runs the same checks as CI and deploys to [WordPress.org](https://plugins.svn.wordpress.org/honeill-visitor-country-detection/). `vendor/` is committed on purpose, because the plugin ships the pure-PHP [maxmind-db/reader](https://github.com/maxmind/MaxMind-DB-Reader-php) library (Apache-2.0). To update it, run `composer update maxmind-db/reader` and commit `vendor/`.
 
 ## Security
 

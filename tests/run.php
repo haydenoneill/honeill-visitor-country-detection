@@ -83,13 +83,25 @@ function wp_remote_retrieve_header($r, $h) { return $h === 'location' ? $r['loca
 function trailingslashit($p) { return rtrim($p, '/') . '/'; }
 function wp_cache_get() { return false; }
 function wp_cache_set() { $GLOBALS['cache_sets'] = ($GLOBALS['cache_sets'] ?? 0) + 1; return true; }
-function wp_hash($s) { return hash('sha256', 'salt' . $s); }
+if (!defined('HONEILL_EARLY_ONLY')) { // WordPress loads it after every plugin, so the early case below starts without it
+    function wp_hash($s) { return hash('sha256', 'salt' . $s); }
+}
+function _doing_it_wrong($function, $message, $version) { $GLOBALS['wrong'][] = $function; }
+function add_options_page(...$a) { $GLOBALS['options_page'] = $a; }
+function wp_get_nocache_headers() { return array('Cache-Control' => 'no-cache'); }
+final class WP_REST_Response
+{
+    public $data;
+    public $headers = array();
+    public function __construct($data) { $this->data = $data; }
+    public function header($name, $value) { $this->headers[$name] = $value; }
+}
 
 function wp_rand($min, $max) { return $GLOBALS['rand'] ?? 1; }
 
 final class Honeill_VCD_Telemetry
 {
-    public static function boot(...$a) {}
+    public static function boot(...$a) { $GLOBALS['telemetry_screens'] = $a[2]; }
     public static function shares_counts() { return $GLOBALS['shares_counts'] ?? false; }
     public static function shares_list($list) { return ($GLOBALS['shares_list'] ?? 0) >= $list && self::shares_counts(); }
 }
@@ -108,7 +120,7 @@ $source = str_replace("require_once __DIR__ . '/includes/telemetry.php';", '', $
 $source = str_replace(array('__DIR__', '__FILE__'), array(var_export(dirname(__DIR__), true), var_export($main, true)), $source);
 eval('?>' . $source);
 
-// resolve_with() and visitor_with() below run this file again in a child process with a given $_SERVER.
+// resolve_with(), visitor_with() and in_child() below run this file again in a child process with a given $_SERVER.
 if (defined('HONEILL_RESOLVE_ONLY')) {
     echo json_encode(honeill_vcd_resolve());
     exit;
@@ -117,6 +129,36 @@ if (defined('HONEILL_VISITOR_ONLY')) {
     $GLOBALS['shares_counts'] = true;
     echo json_encode(array('visitor' => honeill_vcd_visitor(), 'lookups' => get_option('honeill_vcd_lookups', array()), 'cloudflare_day' => get_option('honeill_vcd_cloudflare_day', '')));
     exit;
+}
+
+if (defined('HONEILL_ANSWERS_ONLY')) {
+    $answers = array();
+    foreach (array('honeill_visitor_country_detection_', 'honeill_vcd_') as $prefix) {
+        $answers[$prefix] = array('country' => apply_filters($prefix . 'country_code', ''), 'continent' => apply_filters($prefix . 'continent_code', ''), 'in_eu' => apply_filters($prefix . 'in_eu', false));
+    }
+    $rest = honeill_vcd_rest_country();
+    echo json_encode($answers + array('rest' => $rest->data, 'rest_headers' => $rest->headers));
+    exit;
+}
+if (defined('HONEILL_EARLY_ONLY')) {
+    $ask = static function () { return array(apply_filters('honeill_visitor_country_detection_country_code', ''), apply_filters('honeill_vcd_in_eu', false)); };
+    $early = $ask();
+    eval('function wp_hash($s) { return hash("sha256", "salt" . $s); }'); // every plugin has loaded by now...
+    add_filter('honeill_vcd_trusted_proxies', function () { return array('81.2.70.0/24'); }); // ...and so has the theme, which names the site's load balancer
+    echo json_encode(array('early' => $early, 'later' => $ask(), 'told' => $GLOBALS['wrong'] ?? array()));
+    exit;
+}
+if (defined('HONEILL_LOOKUP_LOG_ONLY')) {
+    Honeill_VCD_Logger::set_level(Honeill_VCD_Logger::DEBUG);
+    honeill_vcd_visitor();
+    echo json_encode(array_column($GLOBALS['wpdb']->rows, 'context', 'code'));
+    exit;
+}
+/** What one of the HONEILL_..._ONLY cases above prints for a given $_SERVER, or null when it stops with an error. */
+function in_child(string $case, array $server)
+{
+    $code = 'define(' . var_export($case, true) . ', 1); $_SERVER = ' . var_export($server, true) . '; require ' . var_export(__FILE__, true) . ';';
+    return json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code)), true);
 }
 
 $failures = 0;
@@ -145,6 +187,30 @@ add_filter('honeill_visitor_country_detection_settings_tabs', function ($tabs) {
 check('and one still attached to the old tabs filter gets its tab', array_keys(honeill_vcd_settings_tabs()), array('settings', 'city', 'logs', 'help'));
 remove_all_filters('honeill_visitor_country_detection_settings_tabs');
 check('the old version constant is still defined', HONEILL_VISITOR_COUNTRY_DETECTION_VERSION, HONEILL_VCD_VERSION);
+$old_names = array('trusted_proxies', 'client_ip', 'edition', 'prevent_page_cache', 'settings_tabs', 'log_days', 'log_max_rows', 'telemetry_metrics');
+$heard = array();
+foreach ($old_names as $hook) {
+    add_filter('honeill_visitor_country_detection_' . $hook, function ($value) use (&$heard, $hook) { $heard[] = $hook; return $value; });
+    apply_filters('honeill_vcd_' . $hook, array());
+    remove_all_filters('honeill_visitor_country_detection_' . $hook);
+}
+check('a callback attached to the old name of any filter the plugin asks is still heard', $heard, $old_names);
+
+// --- What a live theme reads, for a given visitor: the names and the answers are frozen. ----------
+$france = array('country' => 'FR', 'continent' => '', 'in_eu' => true);
+$seen = in_child('HONEILL_ANSWERS_ONLY', array('REMOTE_ADDR' => '104.16.1.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' => 'FR'));
+check('honeill_visitor_country_detection_country_code, _continent_code and _in_eu answer for a visitor in France', $seen['honeill_visitor_country_detection_'], $france);
+check('so do the current filters', $seen['honeill_vcd_'], $france);
+check('and REST, which is never cached', array($seen['rest'], $seen['rest_headers']), array($france, array('Cache-Control' => 'no-cache')));
+$unknown = array('country' => '', 'continent' => '', 'in_eu' => false);
+$seen = in_child('HONEILL_ANSWERS_ONLY', array('REMOTE_ADDR' => '192.168.1.20'));
+check('all three say "unknown" for a private address', array($seen['honeill_visitor_country_detection_'], $seen['honeill_vcd_'], $seen['rest']), array($unknown, $unknown, $unknown));
+$GLOBALS['options'] = array('honeill_vcd_license_key' => 'KEY123', 'honeill_vcd_folder' => 'honeill-visitor-country-detection-abcdefghij0123456789', 'honeill_vcd_file' => 'GeoLite2-Country-abcdefghij0123456789.mmdb') + $GLOBALS['options'];
+check('honeill_visitor_country_detection_license_key() is the key in use', honeill_visitor_country_detection_license_key(), 'KEY123');
+check('honeill_visitor_country_detection_db_path() is where the database is', honeill_visitor_country_detection_db_path(), sys_get_temp_dir() . '/honeill-vcd-test/honeill-visitor-country-detection-abcdefghij0123456789/GeoLite2-Country-abcdefghij0123456789.mmdb');
+unset($GLOBALS['options']['honeill_vcd_license_key'], $GLOBALS['options']['honeill_vcd_folder'], $GLOBALS['options']['honeill_vcd_file']);
+honeill_vcd_menu();
+check('the settings screen keeps its ID, settings_page_honeill-visitor-country-detection', array('settings_page_' . $GLOBALS['options_page'][3], $GLOBALS['telemetry_screens']), array('settings_page_honeill-visitor-country-detection', array('settings_page_honeill-visitor-country-detection')));
 
 // --- CIDR matching. ---------------------------------------------------------------------------
 $cf = honeill_vcd_cloudflare_ranges();
@@ -260,6 +326,9 @@ check('known secrets are stripped from messages', $row['message'], 'MaxMind fail
 $ctx = json_decode($row['context'], true);
 check('credential keys are redacted, even nested', array($ctx['license_key'], $ctx['nested']['authorization']), array('[redacted]', '[redacted]'));
 check('IP addresses are never stored, not even scrambled', $ctx['ip'] === '[IP address]' && strpos($row['context'], '81.2.69.160') === false, true);
+$L::error('reader_failed', 'x', array('exception' => 'Error opening database file (' . honeill_vcd_db_path() . '). Is this a valid MaxMind DB file?', 'other' => honeill_vcd_dir() . '/x.tmp'));
+check('nor is where the database is kept: neither the folder nor the file', json_decode($GLOBALS['wpdb']->rows[1]['context'], true), array('exception' => 'Error opening database file ([redacted]). Is this a valid MaxMind DB file?', 'other' => '[redacted]/x.tmp'));
+check('while honeill_vcd_db_path() itself still says', basename(honeill_vcd_db_path()), 'GeoLite2-Country-abcdefghij0123456789.mmdb');
 $L::set_level($L::DEBUG);
 check('debug can be switched on', $L::level(), $L::DEBUG);
 $GLOBALS['options']['honeill_vcd_log_level']['until'] = time() - 1;
@@ -268,6 +337,7 @@ $L::set_level($L::OFF);
 $GLOBALS['wpdb']->rows = array();
 $L::error('x', 'nothing at all when off');
 check('off means off', count($GLOBALS['wpdb']->rows), 0);
+check('the log is cleaned up by an event WordPress books on every site of a network, not only by the main site\'s licence check', in_array(array($L, 'prune'), $GLOBALS['actions']['wp_privacy_delete_old_export_files'] ?? array(), true), true);
 
 // --- Caching: "unknown" because no database is installed must not be cached. ------------------------
 add_filter('honeill_vcd_client_ip', function () { return '81.2.69.160'; });
@@ -290,6 +360,11 @@ foreach (array('country_code', 'continent_code', 'in_eu') as $hook) {
 check('lookup() returns exactly country, continent, in_eu', array_keys(honeill_vcd_lookup('81.2.69.160')), array('country', 'continent', 'in_eu'));
 check('lookup() of an invalid address is empty, not an error', honeill_vcd_lookup('nope'), array('country' => '', 'continent' => '', 'in_eu' => false));
 
+check('a continent is shown in words, so Europe is not taken for the EU', array_map('honeill_vcd_continent_name', array('EU', 'NA', '', 'XX')), array('Europe', 'North America', '—', 'XX'));
+
+$code = implode('', array_map('file_get_contents', glob(dirname(__DIR__) . '/includes/*.php')));
+$asked = array("apply_filters('honeill_vcd_trusted_proxies'", "apply_filters('honeill_vcd_client_ip'", "apply_filters('honeill_vcd_edition'", "apply_filters('honeill_vcd_prevent_page_cache'", "apply_filters('honeill_vcd_settings_tabs'", "apply_filters('honeill_vcd_help_sections'", "apply_filters('honeill_vcd_log_days'", "apply_filters('honeill_vcd_log_max_rows'", "apply_filters('honeill_vcd_telemetry_metrics'", "do_action('honeill_vcd_settings_tab_'", "do_action('honeill_vcd_logs_tab_after'", "honeill_vcd_do_old_action('settings_tab_'", "honeill_vcd_do_old_action('logs_tab_after'", "'daily', 'honeill_vcd_licence_check'", "WP_CLI::add_command('honeill-country'");
+check('every other hook and the command in README\'s Public API are still there', array_values(array_filter($asked, function ($call) use ($code) { return strpos($code, $call) === false; })), array());
 honeill_vcd_register_rest();
 check('REST route /country is unchanged', in_array('honeill-visitor-country-detection/v1/country', $GLOBALS['routes'], true), true);
 
@@ -351,6 +426,10 @@ $seen = visitor_with(array('REMOTE_ADDR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' =
 check('a CF-IPCountry header that didn\'t come through Cloudflare is ignored and notes nothing', $seen, array('visitor' => array('country' => '', 'continent' => '', 'in_eu' => false), 'lookups' => array(gmdate('Ymd') => 20), 'cloudflare_day' => ''));
 $seen = visitor_with(array('REMOTE_ADDR' => '104.16.1.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160', 'HTTP_CF_IPCOUNTRY' => 'XX'));
 check('nor does Cloudflare saying it doesn\'t know', $seen['cloudflare_day'], '');
+check('the debug entry for a lookup says whether a country was found, never which', in_child('HONEILL_LOOKUP_LOG_ONLY', array('REMOTE_ADDR' => '81.2.69.160')), array('lookup' => '{"found":false}'));
+// Another plugin's main file asks, on a site whose own load balancer sits in front of Cloudflare.
+$seen = in_child('HONEILL_EARLY_ONLY', array('REMOTE_ADDR' => '81.2.70.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160, 104.16.1.1', 'HTTP_CF_IPCOUNTRY' => 'FR'));
+check('asked while plugins are still loading, the answer is "unknown" and the developer is told; asked again later it is right, as if it had never been asked', $seen, array('early' => array('', false), 'later' => array('FR', true), 'told' => array('honeill_vcd_visitor', 'honeill_vcd_visitor')));
 unset($GLOBALS['shares_counts'], $GLOBALS['rand'], $GLOBALS['options']['honeill_vcd_cloudflare_day']);
 
 // Names from before 1.10.0: whether anything still uses them is its own feature count, with its own yes.
@@ -477,12 +556,19 @@ $GLOBALS['shares_counts'] = true;
 $GLOBALS['shares_list'] = 2;
 check('wp-config constants: one under its old name counts as an old name in use', apply_filters('honeill_vcd_telemetry_metrics', array())['old_names'], true);
 unset($GLOBALS['shares_counts'], $GLOBALS['shares_list']);
+define('HONEILL_VISITOR_COUNTRY_DETECTION_LICENSE_KEY', 'OLDNAME');
+check('wp-config constants: the licence key under its old name wins over the saved one', honeill_visitor_country_detection_license_key(), 'OLDNAME');
+define('HONEILL_VCD_LICENSE_KEY', 'NEWNAME');
+check('wp-config constants: and the new name over both', honeill_visitor_country_detection_license_key(), 'NEWNAME');
 
 // The one-time upgrade has its own stand-ins, so it runs in its own process
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
 $failures += $upgrade_failed ? 1 : 0;
-passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/telemetry.php'), $telemetry_failed);
-$failures += $telemetry_failed ? 1 : 0;
+// So have the checks of what every Honeill plugin shares
+foreach (array('telemetry', 'logger', 'uninstall') as $shared) {
+    passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/' . $shared . '.php'), $shared_failed);
+    $failures += $shared_failed ? 1 : 0;
+}
 
 echo $failures ? "\n{$failures} check(s) failed.\n" : "\nAll checks passed.\n";
 exit($failures ? 1 : 0);

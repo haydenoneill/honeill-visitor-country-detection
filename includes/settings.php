@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
 add_action('admin_post_honeill_vcd_lookup', 'honeill_vcd_handle_lookup');
 function honeill_vcd_handle_lookup() {
     if (!current_user_can('manage_options')) {
-        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_lookup');
 
@@ -26,8 +26,8 @@ function honeill_vcd_handle_lookup() {
         $notice = array(
             'type' => $found['country'] !== '' ? 'success' : 'warning',
             'msg' => $found['country'] !== ''
-                /* translators: 1: IP address, 2: country code, 3: continent code, 4: "yes" or "no". */
-                ? sprintf(__('%1$s: country %2$s, continent %3$s, in the EU: %4$s.', 'honeill-visitor-country-detection'), $ip, $found['country'], $found['continent'] !== '' ? $found['continent'] : '—', $found['in_eu'] ? __('yes', 'honeill-visitor-country-detection') : __('no', 'honeill-visitor-country-detection'))
+                /* translators: 1: IP address, 2: country code, 3: continent, 4: "yes" or "no". */
+                ? sprintf(__('%1$s: country %2$s, continent %3$s, in the EU: %4$s.', 'honeill-visitor-country-detection'), $ip, $found['country'], honeill_vcd_continent_name($found['continent']), $found['in_eu'] ? __('yes', 'honeill-visitor-country-detection') : __('no', 'honeill-visitor-country-detection'))
                 /* translators: %s: IP address. */
                 : sprintf(__('%s isn\'t in the database (private, reserved or unallocated addresses never are).', 'honeill-visitor-country-detection'), $ip),
         );
@@ -38,10 +38,24 @@ function honeill_vcd_handle_lookup() {
     exit;
 }
 
+/** A continent in words: next to "In the EU: No", MaxMind's code for Europe ("EU") reads like a contradiction. */
+function honeill_vcd_continent_name($code) {
+    $names = array(
+        'AF' => __('Africa', 'honeill-visitor-country-detection'),
+        'AN' => __('Antarctica', 'honeill-visitor-country-detection'),
+        'AS' => __('Asia', 'honeill-visitor-country-detection'),
+        'EU' => __('Europe', 'honeill-visitor-country-detection'),
+        'NA' => __('North America', 'honeill-visitor-country-detection'),
+        'OC' => __('Oceania', 'honeill-visitor-country-detection'),
+        'SA' => __('South America', 'honeill-visitor-country-detection'),
+    );
+    return $names[$code] ?? ($code !== '' ? $code : '—');
+}
+
 add_action('admin_post_honeill_vcd_cache', 'honeill_vcd_handle_cache');
 function honeill_vcd_handle_cache() {
     if (!current_user_can('manage_options')) {
-        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_cache');
     update_option('honeill_vcd_no_page_cache', isset($_POST['no_page_cache']) ? '1' : '', true); // read on front-end requests
@@ -58,7 +72,7 @@ function honeill_vcd_valid_key($key) {
 add_action('admin_post_honeill_vcd_save', 'honeill_vcd_handle_save');
 function honeill_vcd_handle_save() {
     if (!current_user_can(honeill_vcd_licence_cap())) {
-        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_save');
 
@@ -83,7 +97,9 @@ function honeill_vcd_handle_save() {
         honeill_vcd_set('license_key', $submitted, false);
     }
 
-    if (honeill_vcd_license_key() !== '' && ($submitted !== '' || $account_id !== null)) {
+    if (honeill_vcd_license_key() === '') {
+        honeill_vcd_set_notice(array('type' => 'error', 'msg' => __('Nothing was downloaded: that needs a licence key. Paste the account ID and the licence key from your MaxMind account.', 'honeill-visitor-country-detection')));
+    } elseif ($submitted !== '' || $account_id !== null) {
         honeill_vcd_maybe_schedule();
         honeill_vcd_set_notice(honeill_vcd_update_database()); // pull the DB right now
     } else {
@@ -98,7 +114,7 @@ function honeill_vcd_handle_save() {
 add_action('admin_post_honeill_vcd_remove', 'honeill_vcd_handle_remove');
 function honeill_vcd_handle_remove() {
     if (!current_user_can(honeill_vcd_licence_cap())) {
-        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_remove');
 
@@ -117,7 +133,7 @@ function honeill_vcd_handle_remove() {
 add_action('admin_post_honeill_vcd_update', 'honeill_vcd_handle_update');
 function honeill_vcd_handle_update() {
     if (!current_user_can(honeill_vcd_licence_cap())) {
-        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'));
+        wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_update');
 
@@ -162,7 +178,7 @@ function honeill_vcd_settings_tab() {
 
     honeill_vcd_status_row(
         __('Account ID', 'honeill-visitor-country-detection'),
-        $account_id !== '' ? __('Set', 'honeill-visitor-country-detection') : __('Not set (using the older download method)', 'honeill-visitor-country-detection')
+        $account_id !== '' ? __('Set', 'honeill-visitor-country-detection') : ($key !== '' ? __('Not set (using the older download method)', 'honeill-visitor-country-detection') : __('Not set', 'honeill-visitor-country-detection'))
     );
     honeill_vcd_status_row(
         __('Licence key', 'honeill-visitor-country-detection'),
@@ -215,7 +231,7 @@ function honeill_vcd_settings_tab() {
     echo '<table class="widefat striped honeill-vcd-status"><caption class="screen-reader-text">' . esc_html__('Your detected location', 'honeill-visitor-country-detection') . '</caption><tbody>';
     honeill_vcd_status_row(__('Your IP address', 'honeill-visitor-country-detection'), $resolved['ip'] !== '' ? $resolved['ip'] : __('Not detected', 'honeill-visitor-country-detection'));
     honeill_vcd_status_row(__('Your country', 'honeill-visitor-country-detection'), $visitor['country'] !== '' ? $visitor['country'] . ($resolved['cloudflare'] ? ' ' . __('(from Cloudflare)', 'honeill-visitor-country-detection') : '') : __('Unknown (a private or local address, or no database yet)', 'honeill-visitor-country-detection'));
-    honeill_vcd_status_row(__('Your continent', 'honeill-visitor-country-detection'), $visitor['continent'] !== '' ? $visitor['continent'] : '—');
+    honeill_vcd_status_row(__('Your continent', 'honeill-visitor-country-detection'), honeill_vcd_continent_name($visitor['continent']));
     honeill_vcd_status_row(__('In the EU', 'honeill-visitor-country-detection'), $visitor['country'] === '' ? '—' : ($visitor['in_eu'] ? __('Yes', 'honeill-visitor-country-detection') : __('No', 'honeill-visitor-country-detection')));
     echo '</tbody></table>';
 
@@ -269,7 +285,7 @@ function honeill_vcd_licence_forms($key, $account_id, $by_const, $id_by_const) {
         $has_key = $key !== '';
         // Write-only: never render the saved key back to the browser; show a masked hint only.
         $placeholder = $has_key ? '••••••••' . substr($key, -4) : '';
-        echo '<input name="honeill_vcd_license_key" id="honeill-vcd-license-key" type="password" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" spellcheck="false" aria-describedby="honeill-vcd-license-key-help" value="" placeholder="' . esc_attr($placeholder) . '">';
+        echo '<input name="honeill_vcd_license_key" id="honeill-vcd-license-key" type="password" class="regular-text" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" spellcheck="false" aria-describedby="honeill-vcd-license-key-help" value="" placeholder="' . esc_attr($placeholder) . '"' . ($has_key ? '' : ' required') . '>';
         // Browsers and password managers must never fill this with a WordPress login (it is sent to MaxMind).
         if ($has_key) {
             echo '<p class="description" id="honeill-vcd-license-key-help">' . esc_html__('A key is saved. Leave blank to keep it, or paste a new key to replace it.', 'honeill-visitor-country-detection') . '</p>';

@@ -40,6 +40,7 @@ function honeill_vcd_enforce_licence() {
 }
 add_action('honeill_vcd_licence_check', 'honeill_vcd_enforce_licence');
 add_action('honeill_vcd_licence_check', array('Honeill_VCD_Logger', 'prune'));
+add_action('wp_privacy_delete_old_export_files', array('Honeill_VCD_Logger', 'prune')); // hourly, and WordPress books it on every site: on a network only the main site has the licence check, and every site has a log
 add_action('admin_init', 'honeill_vcd_enforce_licence');
 
 /** Delete every copy of the database this plugin has downloaded (and any half-finished download). */

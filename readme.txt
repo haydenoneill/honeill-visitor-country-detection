@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.3
+Stable tag: 1.11.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,7 +30,7 @@ If your site is behind Cloudflare, the plugin uses Cloudflare's own country head
 
 **An example**
 
-A shop sells to the UK and the EU. Its theme asks this plugin for the visitor's country, then shows pounds and a UK delivery message to visitors in Britain, euros to everyone in the EU, and a cookie notice only where the law asks for one. If the country can't be worked out, the theme shows its usual page.
+A shop sells to the UK and the EU. Its theme asks this plugin for the visitor's country, then shows pounds and a UK delivery message to visitors in Britain, and euros and EU delivery times to everyone in the EU. If the country can't be worked out, the theme shows its usual page.
 
 = Privacy =
 
@@ -60,8 +60,8 @@ Names from before version 1.10.0 (`honeill_visitor_country_detection_…`) still
 This plugin connects to MaxMind to download the GeoLite2 country database, which it needs to resolve countries. The database is not shipped with the plugin because MaxMind's licence prohibits redistribution.
 
 * **Service:** MaxMind GeoLite2 database download (`https://download.maxmind.com/geoip/databases/GeoLite2-Country/download`, or `GeoLite2-City` when a developer or add-on chooses the City database). MaxMind redirects the download to its own file storage, which is fetched without your credentials. If no account ID is set, MaxMind's older endpoint (`https://download.maxmind.com/app/geoip_download`) is used instead.
-* **When it connects:** when you save your licence key, when you click "Update database now", when the database edition changes, and automatically once per week.
-* **What is sent:** your MaxMind account ID and licence key (as HTTP Basic authentication, or as a request parameter on the older endpoint) and, by nature of any outbound HTTPS request, your server's IP address. No website visitor data is ever sent to MaxMind or anywhere else — every lookup happens on your own server.
+* **When it connects:** when you save your licence key, when you click "Update database now", when the database edition changes, when a key is saved but the database is missing (after you switch the plugin off and on again, for example), and automatically once per week.
+* **What is sent:** your MaxMind account ID and licence key (as HTTP Basic authentication, or as a request parameter on the older endpoint) and, as with every request WordPress sends, your server's IP address and, in the request's headers, your WordPress version and site address. No visitor's IP address or location is ever sent to MaxMind or anyone else: every lookup happens on your own server.
 
 By using this plugin you agree to MaxMind's GeoLite2 End User License Agreement and Privacy Policy:
 
@@ -70,10 +70,10 @@ By using this plugin you agree to MaxMind's GeoLite2 End User License Agreement 
 
 Optional usage statistics:
 
-* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author.
+* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
 * **Only if you opt in.** Honeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
-* **When it connects:** once shortly after you opt in, then once a week. When you opt out or delete the plugin, it asks for your site's data to be erased, and keeps asking for up to a day if the request fails; anything not erased that way is deleted automatically after 12 months without a report.
-* **What is sent:** the plugin name and version, a random ID created for your site, your site address, WordPress/PHP/database versions, site language, whether it is a multisite, the number of users, published posts, published pages and media items, the web server type (for example Apache or nginx, without its version), the active theme's name and the PHP memory limit. Your site address can identify you or your business, so it is treated as personal data; no content, passwords or anything about your visitors is sent.
+* **When it connects:** shortly after you opt in, again about an hour later, then once a week, and when you change what you share. When you opt out, it asks for what it sent about your site to be erased, and keeps asking for up to a day if the request fails; when you delete the plugin, it asks once. Anything not erased that way is deleted automatically after 12 months without a report.
+* **What is sent:** the plugin name and version, a random ID created for your site, WordPress/PHP/database versions, site language, whether it is a multisite, whether it is a test site (a staging or local copy), the number of published posts and media items, the web server type (for example Apache or nginx, without its version) and the PHP memory limit. Your site's address is not sent, and neither is any content, password or information about your users or visitors. Like every request, it comes from your server's IP address, which is not stored with the report; the company that hosts the service may keep it in its request logs.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, where locations come from (the database, Cloudflare or neither), and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. From 1.11.0 there is one more: whether anything on the site still uses the names this plugin's functions, filters and `wp-config.php` constants had before 1.10.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
 * **Privacy policy:** https://plugin-telemetry.haydenoneill.co.uk/privacy?utm_source=honeill-visitor-country-detection&utm_medium=wordpress-org&utm_campaign=usage-statistics
 * **Terms of use:** https://plugin-telemetry.haydenoneill.co.uk/terms?utm_source=honeill-visitor-country-detection&utm_medium=wordpress-org&utm_campaign=usage-statistics
@@ -93,7 +93,7 @@ A free MaxMind account. Sign up at maxmind.com, create a licence key, and enter 
 
 = What does it actually do on my site? =
 
-On its own, it works out each visitor's country so your theme or other plugins can use it: for example, to show prices in the right currency, a cookie banner only to visitors in the EU, or a delivery message only to UK visitors. Your theme or a developer decides what changes; this plugin supplies the country.
+On its own, it works out each visitor's country so your theme or other plugins can use it: for example, to show prices in the right currency, the phone number for each country, or a delivery message only to UK visitors. Your theme or a developer decides what changes; this plugin supplies the country.
 
 = Can it detect the visitor's city or region? =
 
@@ -101,7 +101,7 @@ Yes, with the free add-on Honeill Visitor City Detection. It adds city, region a
 
 = Is it allowed to use MaxMind's free database this way? =
 
-Yes. You download your own copy with your own licence key, so nothing is redistributed, and the plugin credits MaxMind as their licence requires.
+Yes. You download your own copy with your own licence key, so nothing is redistributed. MaxMind's licence asks you to credit them: the suggested privacy policy text includes the credit, so keep that sentence.
 
 = Why was my database deleted? =
 
@@ -147,6 +147,18 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 4. Site Health says when something has gone wrong and links to the log.
 
 == Changelog ==
+
+= 1.11.4 =
+* Fixed: updating from version 1.9.0 or earlier stopped the whole site with a critical error if an administrator had ever closed the usage statistics question with the X. The update now goes through, and a site it stopped works again as soon as this version is in place.
+* Fixed: on a multisite network, only the main site's log was cleaned up. Entries on every other site now go after 30 days too.
+* Privacy: with the log set to "Everything", looking a visitor up is now noted only as found or not found. The entry used to hold the country, continent and EU membership as well, though never the address. Entries from before go after 30 days as usual, or straight away with "Clear log".
+* Privacy: if the installed database can't be opened, the log (and the text under "Copy for support") no longer says where on the server the file is kept.
+* Fixed: a plugin that asked for the visitor's country while WordPress was still loading its plugins could stop the page with an error. It now gets "unknown", and the right answer once loading has finished. Themes ask later than that, so they were never affected.
+* Usage statistics (only if you allowed them) hold less: your site's address, the theme's name and the numbers of users and pages are no longer sent, and those already stored have been deleted. Instead of the address they say whether it is a test site. The question names the plugin's author, and opening "What is sent and why" no longer tells that page which site you came from.
+* The suggested privacy policy text also fits a site behind Cloudflare, and the readme and Help tab say when MaxMind is contacted, how to credit it and what is still shown of a saved licence key.
+* Clearer screens: "Save & download database" says what is missing when there is no licence key, "Check it works" shows the continent in words ("Europe", so it isn't taken for the EU), and the page-cache switch on the Help tab stands under its own heading when an add-on adds to that tab.
+* The Diagnostics tab is now the same in every Honeill plugin: "Clear log" is called "Clear diagnostics", and "Copy for support" is there before anything has been recorded. `wp honeill-country diagnostics` does the same as `wp honeill-country log`.
+* After you turn usage statistics on or off, the page says at the top what holds now, and screen readers hear it.
 
 = 1.11.3 =
 * The External services section now links to the terms of use as well as the privacy policy, and a short disclaimer is added to the description. Links to the usage statistics pages say which plugin they came from. No other changes.
@@ -278,6 +290,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.4 =
+The log no longer notes visitors' countries, or where on the server the database is kept. A plugin that asks for the country too early can no longer stop the page with an error. Nothing needs doing.
 
 = 1.11.3 =
 Readme and link updates only. Nothing else changes.

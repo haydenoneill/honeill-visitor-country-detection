@@ -1,0 +1,27 @@
+{
+  "slug": "honeill-visitor-country-detection",
+  "prefix": "honeill_vcd",
+  "requiresPhp": "7.4",
+  "port": 8884,
+  "companions": [],
+  "screens": [
+    { "name": "Settings", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection", "allow": ["administrator"] },
+    { "name": "Diagnostics", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection&tab=logs", "allow": ["administrator"] },
+    { "name": "Help", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection&tab=help", "allow": ["administrator"] }
+  ],
+  "adminPost": [
+    { "action": "honeill_vcd_cache", "allow": ["administrator"] },
+    { "action": "honeill_vcd_log", "allow": ["administrator"] },
+    { "action": "honeill_vcd_lookup", "allow": ["administrator"] },
+    { "action": "honeill_vcd_remove", "allow": ["administrator"] },
+    { "action": "honeill_vcd_save", "allow": ["administrator"] },
+    { "action": "honeill_vcd_telemetry", "allow": ["administrator"] },
+    { "action": "honeill_vcd_update", "allow": ["administrator"] }
+  ],
+  "ajax": [],
+  "rest": [
+    { "route": "/honeill-visitor-country-detection/v1/country", "methods": ["GET"], "allow": ["visitor", "subscriber", "editor", "administrator"] }
+  ],
+  "outsideHosts": ["download.maxmind.com"],
+  "accessibilityExceptions": []
+}

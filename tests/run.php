@@ -13,6 +13,7 @@ define('WEEK_IN_SECONDS', 604800);
 $GLOBALS['options'] = array();
 $GLOBALS['filters'] = array();
 function add_action($hook = '', $cb = null, ...$a) { $GLOBALS['actions'][$hook][] = $cb; } // kept, and run only where a check below fires the action itself
+function did_action($hook) { return (int) ($GLOBALS['begun'] ?? true); } // WordPress has started, except where a check says it hasn't yet
 function do_action($hook, ...$args) { foreach ($GLOBALS['actions'][$hook] ?? array() as $cb) { $cb(...$args); } }
 function add_filter($hook, $cb) { $GLOBALS['filters'][$hook][] = $cb; }
 function plugin_basename($f) { return basename(dirname($f)) . '/' . basename($f); }
@@ -142,10 +143,16 @@ if (defined('HONEILL_ANSWERS_ONLY')) {
 }
 if (defined('HONEILL_EARLY_ONLY')) {
     $ask = static function () { return array(apply_filters('honeill_visitor_country_detection_country_code', ''), apply_filters('honeill_vcd_in_eu', false)); };
-    $early = $ask();
+    $GLOBALS['begun'] = false;
+    $GLOBALS['shares_counts'] = true;
+    Honeill_VCD_Logger::set_level(Honeill_VCD_Logger::DEBUG);
+    $seen = array('early' => $ask(), 'address' => honeill_vcd_client_ip());
     eval('function wp_hash($s) { return hash("sha256", "salt" . $s); }'); // every plugin has loaded by now...
+    $seen['plugins loaded'] = $ask();
     add_filter('honeill_vcd_trusted_proxies', function () { return array('81.2.70.0/24'); }); // ...and so has the theme, which names the site's load balancer
-    echo json_encode(array('early' => $early, 'later' => $ask(), 'told' => $GLOBALS['wrong'] ?? array()));
+    $seen['theme loaded'] = $ask();
+    $GLOBALS['begun'] = true;
+    echo json_encode($seen + array('later' => $ask(), 'address later' => honeill_vcd_client_ip(), 'told' => $GLOBALS['wrong'] ?? array(), 'counted' => array(array_values(get_option('honeill_vcd_lookups', array())), count($GLOBALS['wpdb']->rows))));
     exit;
 }
 if (defined('HONEILL_LOOKUP_LOG_ONLY')) {
@@ -429,7 +436,9 @@ check('nor does Cloudflare saying it doesn\'t know', $seen['cloudflare_day'], ''
 check('the debug entry for a lookup says whether a country was found, never which', in_child('HONEILL_LOOKUP_LOG_ONLY', array('REMOTE_ADDR' => '81.2.69.160')), array('lookup' => '{"found":false}'));
 // Another plugin's main file asks, on a site whose own load balancer sits in front of Cloudflare.
 $seen = in_child('HONEILL_EARLY_ONLY', array('REMOTE_ADDR' => '81.2.70.1', 'HTTP_X_FORWARDED_FOR' => '81.2.69.160, 104.16.1.1', 'HTTP_CF_IPCOUNTRY' => 'FR'));
-check('asked while plugins are still loading, the answer is "unknown" and the developer is told; asked again later it is right, as if it had never been asked', $seen, array('early' => array('', false), 'later' => array('FR', true), 'told' => array('honeill_vcd_visitor', 'honeill_vcd_visitor')));
+check('asked while plugins are still loading, the answer is "unknown" and the developer is told; asked again later it is right, as if it had never been asked', array_intersect_key($seen, array('early' => 1, 'later' => 1, 'told' => 1)), array('early' => array('', false), 'later' => array('FR', true), 'told' => array('honeill_vcd_visitor', 'honeill_vcd_visitor')));
+check('nor is the address remembered, or an answer from before the theme has named its load balancer', array_diff_key($seen, array('early' => 1, 'later' => 1, 'told' => 1, 'counted' => 1)), array('address' => '81.2.70.1', 'plugins loaded' => array('', false), 'theme loaded' => array('FR', true), 'address later' => '81.2.69.160'));
+check('and it is one visitor, however often it was asked: counted once, and one entry in the log', $seen['counted'], array(array(20), 1));
 unset($GLOBALS['shares_counts'], $GLOBALS['rand'], $GLOBALS['options']['honeill_vcd_cloudflare_day']);
 
 // Names from before 1.10.0: whether anything still uses them is its own feature count, with its own yes.
@@ -522,15 +531,19 @@ $GLOBALS['options']['honeill_vcd_folder'] = 'honeill-visitor-country-detection-z
 $own_dir = sys_get_temp_dir() . '/honeill-vcd-test/sites/2/honeill-visitor-country-detection-zzzzzzzzzz0123456789';
 @mkdir($own_dir, 0777, true);
 file_put_contents($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb', 'x');
+file_put_contents($own_dir . '/index.html', '');
+file_put_contents($own_dir . '/.htaccess', '');
 $GLOBALS['scheduled']['honeill_vcd_refresh'] = time();
 unset($GLOBALS['options']['honeill_vcd_network']);
 honeill_vcd_network_cleanup();
-check('another site\'s own copy is deleted', file_exists($own_dir . '/GeoLite2-Country-zzzzzzzzzz0123456789.mmdb'), false);
+check('another site\'s own copy is deleted, with its folder', file_exists($own_dir), false);
 check('its own key and schedule go', array(get_option('honeill_vcd_license_key', 'gone'), isset($GLOBALS['scheduled']['honeill_vcd_refresh'])), array('gone', false));
 check('every site uses the main site\'s folder', honeill_vcd_dir(), $main_dir);
 check('and the main site\'s edition', honeill_vcd_edition(), 'GeoLite2-Country');
 honeill_vcd_maybe_schedule();
 check('only the main site schedules updates', isset($GLOBALS['scheduled']['honeill_vcd_refresh']), false);
+honeill_vcd_on_keeper('honeill_vcd_maybe_schedule');
+check('a key saved on another site books them there at once', array(isset($GLOBALS['scheduled']['honeill_vcd_refresh']), $GLOBALS['blog_id']), array(true, 2));
 restore_current_blog();
 unset($GLOBALS['multisite'], $GLOBALS['site_options']);
 $GLOBALS['options']['honeill_vcd_license_key'] = 'KEY123';
@@ -564,7 +577,7 @@ check('wp-config constants: and the new name over both', honeill_visitor_country
 // The one-time upgrade has its own stand-ins, so it runs in its own process
 passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/upgrade.php'), $upgrade_failed);
 $failures += $upgrade_failed ? 1 : 0;
-// So have the checks of what every Honeill plugin shares
+// So have the checks of what every HONeill plugin shares
 foreach (array('telemetry', 'logger', 'uninstall') as $shared) {
     passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/' . $shared . '.php'), $shared_failed);
     $failures += $shared_failed ? 1 : 0;

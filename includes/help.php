@@ -3,7 +3,7 @@
  * The Help tab: getting started, each setting in plain English, troubleshooting, privacy, everything for
  * developers, and where to get help. The other screens stay for site owners; code samples live here.
  *
- * Shared across the Honeill plugins: everything above honeill_vcd_help_sections() is the same in each copy
+ * Shared across the HONeill plugins: everything above honeill_vcd_help_sections() is the same in each copy
  * apart from the prefix and text domain; honeill_vcd_help_sections() is this plugin's own content.
  */
 
@@ -56,13 +56,13 @@ function honeill_vcd_help_code($code) {
     return '<pre><code>' . esc_html($code) . '</code></pre>';
 }
 
-/** The usage statistics paragraph of "Privacy and your data": the same promise in every Honeill plugin. */
+/** The usage statistics paragraph of "Privacy and your data": the same promise in every HONeill plugin. */
 function honeill_vcd_help_statistics() {
     return '<p>' . esc_html__('Usage statistics are off unless an administrator turns them on. When they are on, the plugin sends its author, Hayden O\'Neill, a short technical report once a week: a random ID for the site, the plugin, WordPress, PHP and database versions, language, web server type, memory limit, whether it is a multisite network or a test site, and how many posts and media items it has. Your site\'s address, its content and anything about an individual visitor are not sent. Where the plugin can also send feature counts (a few figures about how it is used), that is a separate question, and they are only sent with their own yes. Turning statistics off, or deleting the plugin, asks for what was sent to be erased.', 'honeill-visitor-country-detection')
         . ' <a href="' . esc_url(Honeill_VCD_Telemetry::PRIVACY_URL) . '" rel="noreferrer">' . esc_html__('What is sent and why', 'honeill-visitor-country-detection') . '</a></p>';
 }
 
-/** The "Get help" section, the same in every Honeill plugin. */
+/** The "Get help" section, the same in every HONeill plugin. */
 function honeill_vcd_help_support($diagnostics_url) {
     return '<p>' . esc_html__('If something isn\'t working and Troubleshooting above doesn\'t cover it:', 'honeill-visitor-country-detection') . '</p><ol>'
         . '<li>' . sprintf(
@@ -83,7 +83,7 @@ function honeill_vcd_help_support($diagnostics_url) {
 }
 
 /**
- * Add-ons (Honeill Visitor City Detection) add their own help to these sections with the
+ * Add-ons (HONeill Visitor City Detection) add their own help to these sections with the
  * `honeill_vcd_help_sections` filter.
  *
  * @return array<string,array{title:string,html:string,after?:callable}>
@@ -94,7 +94,7 @@ function honeill_vcd_help_sections() {
 
     $sections['start'] = array(
         'title' => __('Getting started', 'honeill-visitor-country-detection'),
-        'html' => '<p>' . esc_html__('This plugin works out which country each visitor is in, so your theme, another plugin or the Honeill Visitor City Detection add-on can show the right content, such as a region-specific phone number, prices in the right currency or a notice for EU visitors. It needs a free database from a company called MaxMind, which it downloads and keeps up to date for you.', 'honeill-visitor-country-detection') . '</p>'
+        'html' => '<p>' . esc_html__('This plugin works out which country each visitor is in, so your theme, another plugin or the HONeill Visitor City Detection add-on can show the right content, such as a region-specific phone number, prices in the right currency or a notice for EU visitors. It needs a free database from a company called MaxMind, which it downloads and keeps up to date for you.', 'honeill-visitor-country-detection') . '</p>'
             . honeill_vcd_help_steps(array(
                 __('Create a free MaxMind account at maxmind.com/en/geolite2/signup.', 'honeill-visitor-country-detection'),
                 __('In your MaxMind account, open "Manage License Keys" and generate a licence key. Copy it straight away: MaxMind only shows it once. Your account ID (a number) is on the same page.', 'honeill-visitor-country-detection'),
@@ -209,7 +209,7 @@ function honeill_vcd_cache_form() {
     honeill_vcd_nonce_field('honeill_vcd_cache');
     echo '<input type="hidden" name="action" value="honeill_vcd_cache">';
     echo '<p><label><input type="checkbox" name="no_page_cache" value="1"' . checked(honeill_vcd_prevents_page_cache(), true, false) . ' aria-describedby="honeill-vcd-cache-help"> ' . esc_html__('Stop pages that read the country in PHP from being page-cached', 'honeill-visitor-country-detection') . '</label></p>';
-    echo '<p class="description" id="honeill-vcd-cache-help">' . esc_html__('Off by default. Turn it on if your theme shows different content by country in PHP on pages a page cache stores. Those pages are then built for every visit (slower, but always right). Not needed for the REST route or for the City add-on\'s blocks and shortcode, which are always safe.', 'honeill-visitor-country-detection') . '</p>';
+    echo '<p class="description" id="honeill-vcd-cache-help">' . esc_html__('Off by default. Turn it on if your theme shows different content by country in PHP on pages a page cache stores. Those pages are then built for every visit (slower, but always right). A CDN in front of the site goes by a page\'s headers, and those can only be sent before the page begins: there, read the country before anything is printed, or use the REST route. Not needed for the REST route or for the City add-on\'s blocks and shortcode, which are always safe.', 'honeill-visitor-country-detection') . '</p>';
     submit_button(__('Save', 'honeill-visitor-country-detection'), 'secondary', '', false);
     echo '</form>';
 }

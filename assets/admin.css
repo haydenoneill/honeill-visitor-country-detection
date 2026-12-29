@@ -1,4 +1,4 @@
-/* Honeill Visitor Country Detection: the settings screen. Add-on tabs on the same screen can use these too. */
+/* HONeill Visitor Country Detection: the settings screen. Add-on tabs on the same screen can use these too. */
 .honeill-vcd-actions,
 .honeill-vcd-inline {
     display: flex;
@@ -41,7 +41,7 @@
     margin: 0;
 }
 
-/* Spacing: the same rules in each Honeill plugin with screens of its own, apart from the prefix. A button has
+/* Spacing: the same rules in each HONeill plugin with screens of its own, apart from the prefix. A button has
    room under what is above it, and a new section has room above its heading. */
 .honeill-vcd-page .form-table + .button,
 .honeill-vcd-page .form-table + input[type="submit"] {
@@ -73,7 +73,7 @@
     margin-top: 32px;
 }
 
-/* Diagnostics tab, and any wide table: the same rules in every Honeill plugin apart from the prefix. */
+/* Diagnostics tab, and any wide table: the same rules in every HONeill plugin apart from the prefix. */
 .honeill-vcd-scroll {
     overflow-x: auto;
 }
@@ -96,7 +96,7 @@
     overflow-wrap: anywhere;
 }
 
-/* Help tab: the same rules in every Honeill plugin apart from the prefix. */
+/* Help tab: the same rules in every HONeill plugin apart from the prefix. */
 .honeill-vcd-help {
     max-width: 52rem;
 }

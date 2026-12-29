@@ -143,7 +143,7 @@ function honeill_vcd_db_path() {
 
 /**
  * Which MaxMind database to download: GeoLite2-Country (default) or GeoLite2-City, which holds the
- * same country, continent and EU data plus city-level fields. Add-ons (Honeill Visitor City
+ * same country, continent and EU data plus city-level fields. Add-ons (HONeill Visitor City
  * Detection) choose City through the `honeill_vcd_edition` filter. Anything
  * else is ignored. When the database is shared across a network, the main site's choice applies.
  */

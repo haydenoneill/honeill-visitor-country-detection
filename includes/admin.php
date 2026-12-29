@@ -1,6 +1,6 @@
 <?php
 /**
- * Settings → Honeill Visitor Country Detection: the menu item, tabs, assets, notices, the Diagnostics tab,
+ * Settings → HONeill Visitor Country Detection: the menu item, tabs, assets, notices, the Diagnostics tab,
  * and the suggested privacy policy text.
  */
 
@@ -14,10 +14,10 @@ function honeill_vcd_privacy_policy() {
     if (!function_exists('wp_add_privacy_policy_content')) {
         return;
     }
-    $content = '<p class="privacy-policy-tutorial">' . esc_html__('Honeill Visitor Country Detection works out which country each visitor is in from their IP address, on your own server. The address is not stored by the plugin and is never sent to MaxMind or anyone else. If your site has a persistent object cache (such as Redis or Memcached), the result is kept there for up to 10 minutes under a scrambled key that doesn\'t reveal the address. If your site is behind Cloudflare, the country comes from Cloudflare instead: change the last sentence below to say so. Explain why your site uses the visitor\'s country.', 'honeill-visitor-country-detection') . '</p>'
+    $content = '<p class="privacy-policy-tutorial">' . esc_html__('HONeill Visitor Country Detection works out which country each visitor is in from their IP address, on your own server. The address is not stored by the plugin and is never sent to MaxMind or anyone else. If your site has a persistent object cache (such as Redis or Memcached), the result is kept there for up to 10 minutes under a scrambled key that doesn\'t reveal the address. If your site is behind Cloudflare, the country comes from Cloudflare instead: change the last sentence below to say so. Explain why your site uses the visitor\'s country.', 'honeill-visitor-country-detection') . '</p>'
         . '<p><strong class="privacy-policy-tutorial">' . esc_html__('Suggested text:', 'honeill-visitor-country-detection') . ' </strong>'
         . esc_html__('When you visit this site, we use your IP address to work out which country you are in, so we can show you content for your region. We don\'t keep your IP address for this or pass it to anyone. The lookup happens on our own server and uses GeoLite2 data created by MaxMind, available from https://www.maxmind.com.', 'honeill-visitor-country-detection') . '</p>';
-    wp_add_privacy_policy_content(__('Honeill Visitor Country Detection', 'honeill-visitor-country-detection'), wp_kses_post($content));
+    wp_add_privacy_policy_content(__('HONeill Visitor Country Detection', 'honeill-visitor-country-detection'), wp_kses_post($content));
 }
 
 add_filter('plugin_action_links_' . plugin_basename(HONEILL_VCD_FILE), 'honeill_vcd_action_links');
@@ -29,8 +29,8 @@ function honeill_vcd_action_links($links) {
 add_action('admin_menu', 'honeill_vcd_menu');
 function honeill_vcd_menu() {
     add_options_page(
-        __('Honeill Visitor Country Detection', 'honeill-visitor-country-detection'),
-        __('Honeill Visitor Country Detection', 'honeill-visitor-country-detection'),
+        __('HONeill Visitor Country Detection', 'honeill-visitor-country-detection'),
+        __('HONeill Visitor Country Detection', 'honeill-visitor-country-detection'),
         'manage_options',
         'honeill-visitor-country-detection',
         'honeill_vcd_settings_page'
@@ -97,8 +97,8 @@ function honeill_vcd_settings_page() {
     }
 
     echo '<div class="wrap honeill-vcd-page">';
-    echo '<h1>' . esc_html__('Honeill Visitor Country Detection', 'honeill-visitor-country-detection') . '</h1>';
-    echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('Honeill Visitor Country Detection sections', 'honeill-visitor-country-detection') . '">';
+    echo '<h1>' . esc_html__('HONeill Visitor Country Detection', 'honeill-visitor-country-detection') . '</h1>';
+    echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__('HONeill Visitor Country Detection sections', 'honeill-visitor-country-detection') . '">';
     foreach ($tabs as $slug => $label) {
         $url = $slug === 'settings' ? honeill_vcd_settings_url() : add_query_arg('tab', $slug, honeill_vcd_settings_url());
         $current = $tab === $slug;

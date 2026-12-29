@@ -72,6 +72,8 @@ function honeill_vcd_ip_in_ranges($ip, array $ranges) {
  *
  * Returns array( 'ip' => string, 'cloudflare' => bool ) — cloudflare is true when the request
  * genuinely passed through Cloudflare's edge, which makes its CF-IPCountry header trustworthy.
+ *
+ * Remembered for the rest of the request from `init` on: until then the theme may still name a proxy to trust.
  */
 function honeill_vcd_resolve() {
     static $resolved = null;
@@ -80,6 +82,15 @@ function honeill_vcd_resolve() {
         return $resolved;
     }
 
+    $resolved = array('ip' => '', 'cloudflare' => false); // what a callback on the filter gets if it asks in turn
+    $answer = honeill_vcd_read_chain();
+    $resolved = did_action('init') ? $answer : null;
+
+    return $answer;
+}
+
+/** The answer of honeill_vcd_resolve(), worked out from this request. */
+function honeill_vcd_read_chain() {
     $resolved = array('ip' => '', 'cloudflare' => false);
     $remote = isset($_SERVER['REMOTE_ADDR']) ? trim(sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR']))) : '';
 
@@ -195,10 +206,11 @@ function honeill_vcd_lookup($ip) {
  * IP in the object cache — never the database, because the IP can come from a header and per-IP
  * rows could be grown without bound. The cache key is a salted hash, so cached entries don't
  * reveal the address. Non-persistent cache = per-request memo; Redis/Memcached = shared, TTL'd
- * and evicted.
+ * and evicted. Like the address, the answer is remembered for the rest of the request from `init` on.
  */
 function honeill_vcd_visitor() {
     static $visitor = null;
+    static $counted = false; // one visitor, however often the question is asked before the answer is remembered
 
     if ($visitor !== null) {
         return $visitor;
@@ -232,11 +244,13 @@ function honeill_vcd_visitor() {
             $visitor = $cached;
         } else {
             $visitor = honeill_vcd_lookup($ip);
-            $looked_up = true;
+            $looked_up = !$counted;
             if (honeill_vcd_reader()) { // never cache "unknown" just because no database is installed yet
                 wp_cache_set($cache_key, $visitor, 'honeill_vcd', 10 * MINUTE_IN_SECONDS);
             }
-            Honeill_VCD_Logger::debug('lookup', 'Visitor looked up in the database.', array('found' => $visitor['country'] !== '')); // never the address, or where it is
+            if ($looked_up) {
+                Honeill_VCD_Logger::debug('lookup', 'Visitor looked up in the database.', array('found' => $visitor['country'] !== '')); // never the address, or where it is
+            }
         }
     }
 
@@ -251,10 +265,16 @@ function honeill_vcd_visitor() {
         }
     }
     if ($looked_up) {
+        $counted = true;
         honeill_vcd_count_lookup($cloudflare);
     }
 
-    return $visitor;
+    $answer = $visitor;
+    if (!did_action('init')) {
+        $visitor = null;
+    }
+
+    return $answer;
 }
 
 /**
@@ -381,7 +401,7 @@ function honeill_vcd_reader() {
                 $reader = false;
                 if (!get_transient('honeill_vcd_reader_failed')) {
                     set_transient('honeill_vcd_reader_failed', 1, HOUR_IN_SECONDS);
-                    Honeill_VCD_Logger::error('reader_failed', __('The installed database couldn\'t be opened. Click "Update database now" to replace it.', 'honeill-visitor-country-detection'), array('exception' => $e->getMessage()));
+                    Honeill_VCD_Logger::error('reader_failed', 'The installed database couldn\'t be opened. Click "Update database now" to replace it.', array('exception' => $e->getMessage())); // not translated: it can be noticed before translations load
                 }
             }
         }

@@ -1,10 +1,10 @@
-=== Honeill Visitor Country Detection ===
+=== HONeill Visitor Country Detection ===
 Contributors: honeill
 Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.4
+Stable tag: 1.11.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,9 +12,9 @@ Find out which country each visitor is in, so your site can show the right price
 
 == Description ==
 
-Honeill Visitor Country Detection works out which country each visitor is in, on your own server, so your theme or other plugins can tailor what they show: prices in the right currency, a notice only for EU visitors, or a delivery message only for the UK. It uses MaxMind's free GeoLite2 database and makes the country available as a two-letter code (such as `GB`) through one WordPress filter, so nothing breaks if the plugin is ever removed.
+HONeill Visitor Country Detection works out which country each visitor is in, on your own server, so your theme or other plugins can tailor what they show: prices in the right currency, a notice only for EU visitors, or a delivery message only for the UK. It uses MaxMind's free GeoLite2 database and makes the country available as a two-letter code (such as `GB`) through one WordPress filter, so nothing breaks if the plugin is ever removed.
 
-Need the city or region too? Add the free Honeill Visitor City Detection add-on.
+Need the city or region too? Add the free HONeill Visitor City Detection add-on.
 
 The GeoLite2 database is **not** bundled — MaxMind's licence does not allow redistribution. Instead you enter your own free MaxMind account ID and licence key once on the settings screen. The plugin then:
 
@@ -43,9 +43,9 @@ This product includes GeoLite2 Data created by MaxMind, available from https://w
 == How to use it ==
 
 1. Create a free MaxMind account at https://www.maxmind.com/en/geolite2/signup and generate a licence key (your account ID is shown on the same page).
-2. Go to **Settings → Honeill Visitor Country Detection**, paste the account ID and licence key, and click **Save & download database**.
+2. Go to **Settings → HONeill Visitor Country Detection**, paste the account ID and licence key, and click **Save & download database**.
 3. Check **Your country** under "Check it works" on the same screen. There's a box for looking up any other IP address too.
-4. Your theme, another plugin or the Honeill Visitor City Detection add-on can now ask for the visitor's country. The database keeps itself up to date every week.
+4. Your theme, another plugin or the HONeill Visitor City Detection add-on can now ask for the visitor's country. The database keeps itself up to date every week.
 
 Every setting is explained on the plugin's **Help** tab, along with fixes for the common problems. Site Health warns you if the database is missing or out of date.
 
@@ -70,8 +70,8 @@ By using this plugin you agree to MaxMind's GeoLite2 End User License Agreement 
 
 Optional usage statistics:
 
-* **Service:** Honeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
-* **Only if you opt in.** Honeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
+* **Service:** HONeill plugin usage statistics (`https://plugin-telemetry.haydenoneill.co.uk/api/v1/report` and `/api/v1/forget`), run by the plugin's author, Hayden O'Neill.
+* **Only if you opt in.** HONeill Visitor Country Detection sends nothing until an administrator clicks "Allow" on the one-time notice (or turns it on in the plugin settings). It is off by default and can be turned off at any time.
 * **When it connects:** shortly after you opt in, again about an hour later, then once a week, and when you change what you share. When you opt out, it asks for what it sent about your site to be erased, and keeps asking for up to a day if the request fails; when you delete the plugin, it asks once. Anything not erased that way is deleted automatically after 12 months without a report.
 * **What is sent:** the plugin name and version, a random ID created for your site, WordPress/PHP/database versions, site language, whether it is a multisite, whether it is a test site (a staging or local copy), the number of published posts and media items, the web server type (for example Apache or nginx, without its version) and the PHP memory limit. Your site's address is not sent, and neither is any content, password or information about your users or visitors. Like every request, it comes from your server's IP address, which is not stored with the report; the company that hosts the service may keep it in its request logs.
 * **Feature counts, only with a separate yes (asked as its own question after you allow usage statistics):** which database is installed (Country or City) and how old it is, where locations come from (the database, Cloudflare or neither), and roughly how many visitors were located in the past week. That last figure is a sampled count kept as daily totals for 8 days; no IP address, location or visitor detail is ever stored or sent. From 1.11.0 there is one more: whether anything on the site still uses the names this plugin's functions, filters and `wp-config.php` constants had before 1.10.0 (yes or no, never which or how often), so the old names are only retired once nobody relies on them. Whenever a count is added, sites that already share feature counts are asked again with the new one named, and send it only if they agree.
@@ -80,16 +80,16 @@ Optional usage statistics:
 
 == Installation ==
 
-1. In your WordPress dashboard, go to **Plugins → Add New**, search for "Honeill Visitor Country Detection", then click **Install Now** and **Activate**.
+1. In your WordPress dashboard, go to **Plugins → Add New**, search for "HONeill Visitor Country Detection", then click **Install Now** and **Activate**.
 2. Create a free MaxMind account and generate a licence key (Account → Manage License Keys; your account ID is shown on the same page): https://www.maxmind.com/en/geolite2/signup
-3. Go to **Settings → Honeill Visitor Country Detection**, enter your account ID and licence key, and click **Save & download database**.
+3. Go to **Settings → HONeill Visitor Country Detection**, enter your account ID and licence key, and click **Save & download database**.
 4. That's it: the database downloads now and updates itself every week.
 
 == Frequently Asked Questions ==
 
 = What do I need to use it? =
 
-A free MaxMind account. Sign up at maxmind.com, create a licence key, and enter your account ID and key under Settings → Honeill Visitor Country Detection. The plugin downloads the database straight away and keeps it up to date every week. You never download or upload anything yourself.
+A free MaxMind account. Sign up at maxmind.com, create a licence key, and enter your account ID and key under Settings → HONeill Visitor Country Detection. The plugin downloads the database straight away and keeps it up to date every week. You never download or upload anything yourself.
 
 = What does it actually do on my site? =
 
@@ -97,7 +97,7 @@ On its own, it works out each visitor's country so your theme or other plugins c
 
 = Can it detect the visitor's city or region? =
 
-Yes, with the free add-on Honeill Visitor City Detection. It adds city, region and postcode area, plus blocks for showing content to visitors in particular places and listing your nearest branches. Without the add-on, this plugin detects country, continent and EU membership only.
+Yes, with the free add-on HONeill Visitor City Detection. It adds city, region and postcode area, plus blocks for showing content to visitors in particular places and listing your nearest branches. Without the add-on, this plugin detects country, continent and EU membership only.
 
 = Is it allowed to use MaxMind's free database this way? =
 
@@ -133,11 +133,11 @@ Yes. Network-activate it and the whole network shares one MaxMind licence and on
 
 = Where can I see what went wrong? =
 
-Settings → Honeill Visitor Country Detection → Diagnostics. It records errors and warnings by default; you can record everything for 24 hours while looking into a problem. "Copy to clipboard" gives you a plain-text version to send with a support request. Licence keys and IP addresses are never recorded.
+Settings → HONeill Visitor Country Detection → Diagnostics. It records errors and warnings by default; you can record everything for 24 hours while looking into a problem. "Copy to clipboard" gives you a plain-text version to send with a support request. Licence keys and IP addresses are never recorded.
 
 = Where do I find help? =
 
-On the Help tab under Settings → Honeill Visitor Country Detection: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
+On the Help tab under Settings → HONeill Visitor Country Detection: getting started, every setting explained, and fixes for common problems. If you're still stuck, ask on the plugin's support forum on WordPress.org.
 
 == Screenshots ==
 
@@ -148,6 +148,15 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 
 == Changelog ==
 
+= 1.11.5 =
+* Fixed: a theme that asked for the visitor's country while WordPress was still starting, before it had named a proxy to trust, was given the same answer for the rest of that page, even if naming the proxy changed it. Such a question is now worked out afresh. The usual way of asking, once the page is being built, was never affected.
+* Fixed: on a multisite network that shares one database, a licence key saved or removed on a site other than the main one didn't start or stop the weekly download. It does now.
+* Fixed: a site that joined its network's shared database left the empty folder of its own copy behind in the uploads folder.
+* Fixed: pressed before the page had finished loading, or with JavaScript off, "Remove key and delete the database" and "Clear diagnostics" went ahead without asking. The question now comes whatever happens.
+* Fixed: beside another plugin that makes a certain mistake with WordPress's lists, every page of the admin stopped with a critical error in this one.
+* The Help tab and the readme for developers say what the page-cache switch can and can't do on a site behind a CDN.
+* The plugin's name is now written HONeill. Nothing else about it changes: its address, settings and code names stay as they were.
+
 = 1.11.4 =
 * Fixed: updating from version 1.9.0 or earlier stopped the whole site with a critical error if an administrator had ever closed the usage statistics question with the X. The update now goes through, and a site it stopped works again as soon as this version is in place.
 * Fixed: on a multisite network, only the main site's log was cleaned up. Entries on every other site now go after 30 days too.
@@ -157,7 +166,7 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Usage statistics (only if you allowed them) hold less: your site's address, the theme's name and the numbers of users and pages are no longer sent, and those already stored have been deleted. Instead of the address they say whether it is a test site. The question names the plugin's author, and opening "What is sent and why" no longer tells that page which site you came from.
 * The suggested privacy policy text also fits a site behind Cloudflare, and the readme and Help tab say when MaxMind is contacted, how to credit it and what is still shown of a saved licence key.
 * Clearer screens: "Save & download database" says what is missing when there is no licence key, "Check it works" shows the continent in words ("Europe", so it isn't taken for the EU), and the page-cache switch on the Help tab stands under its own heading when an add-on adds to that tab.
-* The Diagnostics tab is now the same in every Honeill plugin: "Clear log" is called "Clear diagnostics", and "Copy for support" is there before anything has been recorded. `wp honeill-country diagnostics` does the same as `wp honeill-country log`.
+* The Diagnostics tab is now the same in every HONeill plugin: "Clear log" is called "Clear diagnostics", and "Copy for support" is there before anything has been recorded. `wp honeill-country diagnostics` does the same as `wp honeill-country log`.
 * After you turn usage statistics on or off, the page says at the top what holds now, and screen readers hear it.
 
 = 1.11.3 =
@@ -198,11 +207,11 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Privacy: the debug log no longer records anything derived from visitors' IP addresses.
 * New: an optional setting to keep pages that read the country in PHP out of page caches. Off by default.
 * Accessibility: the account ID and licence key fields are linked to their help text.
-* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one Honeill question shows per screen.
+* Usage statistics (opt-in only): the question now says plainly that your site address is sent, feature counts are asked as a question of their own, only the web server's name is sent (not its version), the PHP memory limit is reported correctly, a request to erase your data is retried until the server confirms it, and only one HONeill question shows per screen.
 
 = 1.7.1 =
 * Clearer FAQs and description, written for site owners; developer details are now in "Use it in your code".
-* The Logs tab is now called Diagnostics, the same as in the other Honeill plugins.
+* The Logs tab is now called Diagnostics, the same as in the other HONeill plugins.
 
 = 1.7.0 =
 * New: optional feature counts in usage statistics, with their own separate yes. Sites that already share usage statistics are asked once whether to add them; nothing extra is sent unless they agree. See "External services" for exactly what is counted.
@@ -210,7 +219,7 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 
 = 1.6.3 =
 * Improved: tidier settings screens — code examples scroll instead of being cut off, buttons and fields line up, consistent spacing.
-* Improved: "No thanks" to usage statistics in any Honeill plugin now stops all of them asking.
+* Improved: "No thanks" to usage statistics in any HONeill plugin now stops all of them asking.
 
 = 1.6.2 =
 * New: a Settings link on the Plugins screen.
@@ -221,7 +230,7 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Developers: add-ons can add their own tab to the settings screen (`honeill_visitor_country_detection_settings_tabs` filter and `honeill_visitor_country_detection_settings_tab_{slug}` action) and a section to the Logs tab (`honeill_visitor_country_detection_logs_tab_after`), so Visitor City Detection lives on this screen instead of a separate one.
 
 = 1.6.0 =
-* New: a log of what the plugin does, under Settings → Honeill Visitor Country Detection → Logs. Choose what to record (errors only, errors and warnings (the default), activity too, or everything for 24 hours), filter entries, copy them for support or clear them. Entries are kept for 30 days and never include licence keys or IP addresses. Also `wp honeill-country log` and `wp honeill-country log clear`.
+* New: a log of what the plugin does, under Settings → HONeill Visitor Country Detection → Logs. Choose what to record (errors only, errors and warnings (the default), activity too, or everything for 24 hours), filter entries, copy them for support or clear them. Entries are kept for 30 days and never include licence keys or IP addresses. Also `wp honeill-country log` and `wp honeill-country log clear`.
 * New: Site Health mentions errors logged in the last 24 hours.
 * New: the `honeill_visitor_country_detection_edition` filter lets developers and add-ons use MaxMind's GeoLite2-City database instead of GeoLite2-Country. Country, continent and EU results are unchanged, the current database keeps working until the new one is ready, and the old one is then deleted.
 * Improved: databases are downloaded and unpacked straight to disk instead of in memory, so large databases work on hosts with low memory limits. The plugin checks there is enough disk space first.
@@ -246,7 +255,7 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Changed: usage statistics now go to plugin-telemetry.haydenoneill.co.uk (same service and privacy policy, new address).
 
 = 1.4.0 =
-* New: optional, opt-in usage statistics (off by default). A one-time notice asks administrators whether to share basic, non-personal site information weekly; it can be changed under Settings → Honeill Visitor Country Detection. Opting out or deleting the plugin erases this site's data. See "External services". No visitor data is ever included.
+* New: optional, opt-in usage statistics (off by default). A one-time notice asks administrators whether to share basic, non-personal site information weekly; it can be changed under Settings → HONeill Visitor Country Detection. Opting out or deleting the plugin erases this site's data. See "External services". No visitor data is ever included.
 
 = 1.3.0 =
 * Security: the database is now stored in a folder and file with random names, so it has no guessable web address on servers that ignore `.htaccess` (nginx), even where folder listings are switched on. Existing installs are moved automatically.
@@ -271,7 +280,7 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Per-IP lookup results are now cached with the object cache API instead of transients. Spoofed X-Forwarded-For values could previously create unbounded per-IP transient rows in the options table.
 
 = 1.2.3 =
-* Renamed the plugin to "Honeill Visitor Country Detection" (slug `honeill-visitor-country-detection`). No functional changes; filter, REST namespace, options, and constant names now use the new prefix.
+* Renamed the plugin to "HONeill Visitor Country Detection" (slug `honeill-visitor-country-detection`). No functional changes; filter, REST namespace, options, and constant names now use the new prefix.
 
 = 1.2.2 =
 * Tidied the plugin description (now mentions the REST endpoint).
@@ -290,6 +299,9 @@ On the Help tab under Settings → Honeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.5 =
+Removing the licence key always asks first, and networks that share one database start and stop its weekly download from any site. Nothing needs doing.
 
 = 1.11.4 =
 The log no longer notes visitors' countries, or where on the server the database is kept. A plugin that asks for the country too early can no longer stop the page with an error. Nothing needs doing.
@@ -319,7 +331,7 @@ Clearer help text and consistent naming. No changes to how the plugin works.
 Adds optional feature counts to usage statistics, with their own separate consent.
 
 = 1.6.3 =
-Tidier settings screen; one "No thanks" now covers every Honeill plugin.
+Tidier settings screen; one "No thanks" now covers every HONeill plugin.
 
 = 1.6.2 =
 Adds a Settings link on the Plugins screen.

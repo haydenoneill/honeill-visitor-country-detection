@@ -27,8 +27,8 @@ function honeill_vcd_site_health() {
     $result = array(
         'label' => __('The visitor country database is installed and up to date', 'honeill-visitor-country-detection'),
         'status' => 'good',
-        'badge' => array('label' => __('Honeill Visitor Country Detection', 'honeill-visitor-country-detection'), 'color' => 'blue'),
-        'description' => '<p>' . esc_html__('Honeill Visitor Country Detection can look visitors\' countries up, and the GeoLite2 database is being refreshed every week.', 'honeill-visitor-country-detection') . '</p>',
+        'badge' => array('label' => __('HONeill Visitor Country Detection', 'honeill-visitor-country-detection'), 'color' => 'blue'),
+        'description' => '<p>' . esc_html__('HONeill Visitor Country Detection can look visitors\' countries up, and the GeoLite2 database is being refreshed every week.', 'honeill-visitor-country-detection') . '</p>',
         'actions' => $link,
         'test' => 'honeill_vcd',
     );

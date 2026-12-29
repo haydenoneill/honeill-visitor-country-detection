@@ -23,6 +23,18 @@ function honeill_vcd_maybe_schedule() {
     }
 }
 
+/** Runs $task on the site that keeps the database up to date: the main site when the network shares one, otherwise this one. */
+function honeill_vcd_on_keeper(callable $task) {
+    $away = honeill_vcd_network_wide() && !is_main_site();
+    if ($away) {
+        switch_to_blog(get_main_site_id());
+    }
+    $task();
+    if ($away) {
+        restore_current_blog();
+    }
+}
+
 function honeill_vcd_unschedule() {
     wp_clear_scheduled_hook('honeill_vcd_refresh');
     wp_clear_scheduled_hook('honeill_vcd_licence_check');
@@ -91,7 +103,15 @@ function honeill_vcd_network_cleanup() {
     $folder = isset($own['folder']) ? (string) $own['folder'] : '';
     if (preg_match('/^honeill-visitor-country-detection-[a-z0-9]{20}$/', $folder) && !(is_main_site() && $folder === honeill_vcd_get('folder'))) {
         $uploads = wp_upload_dir(null, false);
-        honeill_vcd_delete_files(trailingslashit($uploads['basedir']) . $folder);
+        $dir = trailingslashit($uploads['basedir']) . $folder;
+        honeill_vcd_delete_files($dir);
+        // Its name is forgotten below, so nothing would find the folder later.
+        foreach (array('/.htaccess', '/index.html') as $file) {
+            if (is_file($dir . $file)) {
+                wp_delete_file($dir . $file);
+            }
+        }
+        @rmdir($dir); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions -- goes only when it is empty; failure is harmless
     }
     foreach (array_keys($own) as $name) {
         delete_option('honeill_vcd_' . $name);

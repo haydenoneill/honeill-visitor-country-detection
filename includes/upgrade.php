@@ -5,7 +5,7 @@
  * Version 1.10.0 gave every stored name the short honeill_vcd_ prefix: options, user meta, scheduled events and
  * tables saved under the earlier honeill_visitor_country_detection_ names are moved across once per site.
  *
- * Shared across the Honeill plugins: each copy differs only in the prefix and the names in honeill_vcd_renamed().
+ * Shared across the HONeill plugins: each copy differs only in the prefix and the names in honeill_vcd_renamed().
  */
 
 if (!defined('ABSPATH')) {

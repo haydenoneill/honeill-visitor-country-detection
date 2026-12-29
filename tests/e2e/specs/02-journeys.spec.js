@@ -1,4 +1,4 @@
-// What a site owner does with Honeill Visitor Country Detection, from its readme: enter the MaxMind details, take them
+// What a site owner does with HONeill Visitor Country Detection, from its readme: enter the MaxMind details, take them
 // out again, see visitors located, look into a problem, and keep country pages out of page caches. This file is this
 // plugin's own; the other specs are shared. It runs before them, so the screens they check have something on them.
 //
@@ -84,6 +84,24 @@ test( 'switching the plugin off, or removing the licence key, deletes the databa
 	expect( fs.existsSync( database ), 'key removed: ' + database ).toBe( false );
 } );
 
+test( 'without the page\'s script, removing the licence key asks on a page of its own', async ( { browser } ) => {
+	wp( 'option', 'update', 'honeill_vcd_license_key', key );
+	const database = damagedDatabase();
+	const page = await browser.newPage( { baseURL: url, javaScriptEnabled: false } );
+	await signIn( page, 'administrator' );
+	for ( const answer of [ 'Cancel', 'Yes, go ahead' ] ) {
+		await page.goto( screen );
+		await expect( row( page, 'Licence key' ) ).toHaveText( 'Set' );
+		await page.getByRole( 'button', { name: 'Remove key and delete the database' } ).click();
+		await expect( page.locator( 'body' ) ).toContainText( 'Remove the licence key? The downloaded database is deleted too' );
+		expect( fs.existsSync( database ), 'still there while it asks' ).toBe( true );
+		await page.getByText( answer, { exact: true } ).click();
+	}
+	await expect( notice( page, 'info', 'Licence key removed.' ) ).toBeVisible();
+	expect( fs.existsSync( database ), 'key removed: ' + database ).toBe( false );
+	await page.close();
+} );
+
 test( 'the MaxMind details are kept, a failed download says why, and the licence key is never shown again', async ( { page } ) => {
 	await page.goto( screen );
 	await expect( row( page, 'Account ID' ) ).toHaveText( 'Not set' );
@@ -158,7 +176,7 @@ test( 'with everything recorded, the log says what happened but not who, where o
 	await expect( lookup.locator( 'pre' ) ).toHaveText( /^\{\s*"found": false\s*\}$/ );
 
 	const text = await page.locator( '#honeill-vcd-log-export' ).inputValue();
-	expect( text ).toMatch( /^Honeill Visitor Country Detection \d+\.\d+\.\d+, WordPress .+, PHP .+\n/ );
+	expect( text ).toMatch( /^HONeill Visitor Country Detection \d+\.\d+\.\d+, WordPress .+, PHP .+\n/ );
 	expect( text ).toContain( 'Error opening database file ([redacted]).' );
 	for ( const secret of [ '81.2.69.160', '"FR"', path.basename( database ), path.basename( path.dirname( database ) ), key ] ) {
 		expect( text, 'the text under "Copy for support"' ).not.toContain( secret );

@@ -100,7 +100,7 @@ function honeill_vcd_handle_save() {
     if (honeill_vcd_license_key() === '') {
         honeill_vcd_set_notice(array('type' => 'error', 'msg' => __('Nothing was downloaded: that needs a licence key. Paste the account ID and the licence key from your MaxMind account.', 'honeill-visitor-country-detection')));
     } elseif ($submitted !== '' || $account_id !== null) {
-        honeill_vcd_maybe_schedule();
+        honeill_vcd_on_keeper('honeill_vcd_maybe_schedule');
         honeill_vcd_set_notice(honeill_vcd_update_database()); // pull the DB right now
     } else {
         // Key left blank and nothing else to try — keep the existing key untouched (write-only field).
@@ -111,16 +111,23 @@ function honeill_vcd_handle_save() {
     exit;
 }
 
+function honeill_vcd_remove_question() {
+    return __('Remove the licence key? The downloaded database is deleted too, because MaxMind\'s licence doesn\'t allow keeping it without one.', 'honeill-visitor-country-detection');
+}
+
 add_action('admin_post_honeill_vcd_remove', 'honeill_vcd_handle_remove');
 function honeill_vcd_handle_remove() {
     if (!current_user_can(honeill_vcd_licence_cap())) {
         wp_die(esc_html__('You do not have permission to do this.', 'honeill-visitor-country-detection'), '', array('response' => 403));
     }
     check_admin_referer('honeill_vcd_remove');
+    Honeill_VCD_Logger::ask_first(honeill_vcd_remove_question());
 
     honeill_vcd_delete('license_key');
-    wp_clear_scheduled_hook('honeill_vcd_refresh');
-    wp_clear_scheduled_hook('honeill_vcd_switch');
+    honeill_vcd_on_keeper(static function () {
+        wp_clear_scheduled_hook('honeill_vcd_refresh');
+        wp_clear_scheduled_hook('honeill_vcd_switch');
+    });
     // Without a licence there's no right to keep MaxMind's data, so the database goes too.
     honeill_vcd_delete_database();
     honeill_vcd_delete('last_error');
@@ -310,7 +317,7 @@ function honeill_vcd_licence_forms($key, $account_id, $by_const, $id_by_const) {
         echo '</form>';
 
         if (!$by_const) {
-            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr__('Remove the licence key? The downloaded database is deleted too, because MaxMind\'s licence doesn\'t allow keeping it without one.', 'honeill-visitor-country-detection') . '">';
+            echo ' <form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" data-confirm="' . esc_attr(honeill_vcd_remove_question()) . '">';
             honeill_vcd_nonce_field('honeill_vcd_remove');
             echo '<input type="hidden" name="action" value="honeill_vcd_remove">';
             submit_button(__('Remove key and delete the database', 'honeill-visitor-country-detection'), 'delete', '', false);

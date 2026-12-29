@@ -1,6 +1,6 @@
-# Honeill Visitor Country Detection: architecture
+# HONeill Visitor Country Detection: architecture
 
-- **Last updated:** 2026-12-25 (version 1.11.4)
+- **Last updated:** 2026-12-28 (version 1.11.5)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -26,7 +26,7 @@
            checksum, size and edition checks, unpacked a chunk at a time, swapped in only when valid
 ```
 
-`honeill_vcd_visitor()` works the answer out once per request, from `plugins_loaded` on. Asked earlier, while plugins are still loading, it answers "unknown" with a `_doing_it_wrong()` notice and remembers nothing: WordPress has not loaded `wp_hash()`, which makes the cache key, and code that names trusted proxies may not have run yet. The next call then starts afresh.
+`honeill_vcd_visitor()` works the answer out once per request, from the `init` hook on; `honeill_vcd_resolve()` does the same with the address. Between `plugins_loaded` and `init` every question gets its right answer and nothing is remembered, because the theme loads in that time and may still name a proxy to trust. Asked earlier, while plugins are still loading, `honeill_vcd_visitor()` answers "unknown" with a `_doing_it_wrong()` notice: WordPress has not loaded `wp_hash()`, which makes the cache key.
 
 ## Files
 
@@ -82,7 +82,7 @@ Nothing about a visitor is stored: no IP address, no location.
 
 ## Multisite
 
-Network-activated, the licence and database settings are network options, the file lives under the main site's uploads, and only the main site schedules downloads. `honeill_vcd_network_cleanup()` runs once per site to adopt the main site's existing copy and remove every other site's. Activated site by site, each site is independent.
+Network-activated, the licence and database settings are network options, the file lives under the main site's uploads, and only the main site schedules downloads: a key saved or removed on another site's screen books and cancels them there too (`honeill_vcd_on_keeper()`). `honeill_vcd_network_cleanup()` runs once per site to adopt the main site's existing copy and remove every other site's, with the folder it was in. Activated site by site, each site is independent.
 
 ## Names and upgrades
 
@@ -99,7 +99,7 @@ Every code name uses the `honeill_vcd_` prefix (`Honeill_VCD_` / `HONEILL_VCD_` 
 
 Steps 1 and 2 only ever do anything once; 3 to 6 run again after every update, which is how a later version adds an option to that list.
 
-Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every Honeill plugin; only `honeill_vcd_renamed()` and the plugin's own steps differ.
+Every step checks before it acts, so two requests arriving together, or a second run, change nothing. The routine and `tests/upgrade.php` are shared by every HONeill plugin; only `honeill_vcd_renamed()` and the plugin's own steps differ.
 
 `includes/deprecated.php` keeps the old public names working: the three answered filters are answered under both names; filters and actions the plugin fires are bridged with `apply_filters_deprecated()` / `do_action_deprecated()`; the old functions call the new ones through `_deprecated_function()`; and the old `wp-config.php` constants are still read by `honeill_vcd_config()`.
 
@@ -110,7 +110,7 @@ Sent with the weekly report only when the site shares feature counts (`Honeill_V
 | List | Count | How it is worked out |
 |---|---|---|
 | 1 | `edition`, `database_age_days` | The installed database and its age |
-| 1 | `lookups_7d` | `honeill_vcd_count_lookup()`: one real lookup in 20 adds 20 to today's total in `honeill_vcd_lookups` (8 days kept) |
+| 1 | `lookups_7d` | `honeill_vcd_count_lookup()`: one real lookup in 20 adds 20 to today's total in `honeill_vcd_lookups` (8 days kept). One a page, however often the country is asked for before it is remembered |
 | 1 | `source` | `cloudflare` when a sampled lookup in the last 30 days had its country supplied by Cloudflare (`honeill_vcd_cloudflare_day`, a date); otherwise `maxmind` with a usable database and `none` without. Until 1.11.0 it was never `cloudflare` (#22) |
 | 2 (1.11.0) | `old_names` | Yes when something used a name from before 1.10.0 in the last 30 days (`honeill_vcd_old_names_day`, a date) or an old `wp-config.php` constant is defined |
 
@@ -118,7 +118,7 @@ Nothing is written for a count the site hasn't agreed to. `includes/deprecated.p
 
 ## Help
 
-**Settings → Honeill Visitor Country Detection → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Error messages and empty states link to the matching section with `honeill_vcd_help_url()`. The one developer switch (keep pages that read the country in PHP out of page caches) lives under For developers. Add-ons extend the sections with the `honeill_vcd_help_sections` filter.
+**Settings → HONeill Visitor Country Detection → Help** has six sections: Getting started, Settings explained, Troubleshooting, Privacy and your data, For developers and Get help. Error messages and empty states link to the matching section with `honeill_vcd_help_url()`. The one developer switch (keep pages that read the country in PHP out of page caches) lives under For developers. Add-ons extend the sections with the `honeill_vcd_help_sections` filter.
 
 The shared telemetry and logger files keep their few layout styles and one-line scripts inline, so they stay self-contained and identical across plugins. Everything else is in `assets/`.
 

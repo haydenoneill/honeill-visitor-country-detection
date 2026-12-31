@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HONeill Visitor Country Detection
  * Description: Show the right content to the right country. Detects a visitor's country, continent and EU membership from their IP using MaxMind GeoLite2 — auto-downloaded and kept updated with your own licence key — or Cloudflare's header, and exposes them through filters and a REST endpoint.
- * Version: 1.11.5
+ * Version: 1.11.6
  * Author: Hayden O'Neill
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const HONEILL_VCD_VERSION = '1.11.5';
+const HONEILL_VCD_VERSION = '1.11.6';
 const HONEILL_VCD_FILE = __FILE__;
 
 // MaxMind DB reader (pure PHP, no C extension required), shipped in /vendor.

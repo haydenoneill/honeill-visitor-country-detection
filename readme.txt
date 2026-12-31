@@ -4,7 +4,7 @@ Tags: geolocation, country, ip address, geotargeting, visitor country
 Requires at least: 5.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.11.5
+Stable tag: 1.11.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -147,6 +147,9 @@ On the Help tab under Settings → HONeill Visitor Country Detection: getting st
 4. Site Health says when something has gone wrong and links to the log.
 
 == Changelog ==
+
+= 1.11.6 =
+* Fixed: if the site's database refused to create the table for the Diagnostics tab, the plugin took it for made and never tried again. It now tries again after an hour, and the Diagnostics tab says so meanwhile.
 
 = 1.11.5 =
 * Fixed: a theme that asked for the visitor's country while WordPress was still starting, before it had named a proxy to trust, was given the same answer for the rest of that page, even if naming the proxy changed it. Such a question is now worked out afresh. The usual way of asking, once the page is being built, was never affected.
@@ -299,6 +302,9 @@ On the Help tab under Settings → HONeill Visitor Country Detection: getting st
 * Initial release: country detection via the `honeill_visitor_country_detection_country_code` filter, licence-key-based download, weekly auto-update, and a settings screen.
 
 == Upgrade Notice ==
+
+= 1.11.6 =
+For sites whose database refused the plugin its Diagnostics table. Nothing changes for others.
 
 = 1.11.5 =
 Removing the licence key always asks first, and networks that share one database start and stop its weekly download from any site. Nothing needs doing.

@@ -1,6 +1,6 @@
 # HONeill Visitor Country Detection: architecture
 
-- **Last updated:** 2026-12-28 (version 1.11.5)
+- **Last updated:** 2026-12-31 (version 1.11.6)
 - **Standard:** workspace `docs/wordpress-plugin-standard.md` (naming, layout and help: §8 and workspace ADR 0013)
 - **Public API:** [`README.md`](../README.md)
 
@@ -69,6 +69,7 @@ The main file requires the area files in this order, which is also the order the
 | Table | `{prefix}honeill_vcd_log` | The log, pruned daily to 30 days and 1,000 rows |
 | Cron | `honeill_vcd_refresh` (weekly), `_licence_check` (daily), `_switch` (once), `_telemetry_send`, `_telemetry_forget` | |
 | Transients | `honeill_vcd_switch_tried`, `_reader_failed`, `_notice_{user}` | Throttles and one-shot notices |
+| Transient | `honeill_vcd_log_refused` | Set for an hour when the database refuses the log's table, so it isn't asked for on every request |
 | Uploads | `honeill-visitor-country-detection-{20 random}/GeoLite2-{edition}-{20 random}.mmdb` | Plus `.htaccess` and `index.html` |
 
 Nothing about a visitor is stored: no IP address, no location.

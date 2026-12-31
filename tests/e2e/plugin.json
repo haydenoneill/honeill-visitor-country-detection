@@ -5,8 +5,14 @@
   "port": 8884,
   "companions": [],
   "screens": [
-    { "name": "Settings", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection", "allow": ["administrator"] },
-    { "name": "Diagnostics", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection&tab=logs", "allow": ["administrator"] },
+    { "name": "Settings", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection", "allow": ["administrator"], "states": [
+      { "name": "after a download failed", "setup": "set_transient( 'honeill_vcd_notice_' . get_user_by( 'login', 'admin' )->ID, array( 'type' => 'error', 'msg' => 'MaxMind refused the licence key. Check it in your MaxMind account and save it again.' ), MINUTE_IN_SECONDS );", "undo": "delete_transient( 'honeill_vcd_notice_' . get_user_by( 'login', 'admin' )->ID );" },
+      { "name": "after the licence key was removed", "setup": "set_transient( 'honeill_vcd_notice_' . get_user_by( 'login', 'admin' )->ID, array( 'type' => 'info', 'msg' => 'Licence key removed. The downloaded database was deleted too.' ), MINUTE_IN_SECONDS );", "undo": "delete_transient( 'honeill_vcd_notice_' . get_user_by( 'login', 'admin' )->ID );" }
+    ] },
+    { "name": "Diagnostics", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection&tab=logs", "allow": ["administrator"], "states": [
+      { "name": "recording everything", "setup": "Honeill_VCD_Logger::set_level( Honeill_VCD_Logger::DEBUG );", "undo": "Honeill_VCD_Logger::set_level( Honeill_VCD_Logger::WARNING );" },
+      { "name": "nothing recorded yet", "setup": "Honeill_VCD_Logger::clear();", "undo": "Honeill_VCD_Logger::error( 'e2e', 'An example of a problem.', array( 'tries' => 2 ) );" }
+    ] },
     { "name": "Help", "path": "/wp-admin/options-general.php?page=honeill-visitor-country-detection&tab=help", "allow": ["administrator"] }
   ],
   "adminPost": [
